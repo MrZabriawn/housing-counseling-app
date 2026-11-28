@@ -1,4 +1,5 @@
 /* tmcrf.js — Upload CoreLogic Credco PDF → extract charges → print TMCRF invoice */
+import { toTitleCase } from './data.js';
 
 const MONTH_NAMES = [
   'January','February','March','April','May','June',
@@ -384,9 +385,7 @@ function printInvoice(records, fees, month) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function toTitleCase(str) {
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 
 function esc(str) {
   return String(str)

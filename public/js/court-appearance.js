@@ -17,6 +17,7 @@
 
 import { db } from './firebase-config.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
+import { toTitleCase } from './data.js';
 import {
   collection, collectionGroup, getDocs, doc, addDoc, updateDoc, deleteDoc,
   query, orderBy, where, serverTimestamp,
@@ -542,7 +543,7 @@ async function resolveInferredStatuses() {
 async function refreshDenormalized(clientId) {
   try {
     const snap     = await getDocs(query(collection(db, 'clients', clientId, 'sessions'), orderBy('date', 'asc')));
-    const sessions = snap.docs.map(d => d.data());
+    const sessions = snap.docs.map(d => d.data()).filter(s => !s.deleted);
     const dated    = sessions.filter(s => s.date);
     await updateDoc(doc(db, 'clients', clientId), {
       sessionCount:      sessions.length,
@@ -596,7 +597,4 @@ function esc(str) {
   return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+

@@ -123,7 +123,6 @@
       <button class="reports-tab active" data-tab="tab-cdbg">CDBG</button>
       <button class="reports-tab" data-tab="tab-court">Court</button>
       <button class="reports-tab" data-tab="tab-chci">CHCI</button>
-      <button class="reports-tab" id="incompleteTabBtn" data-tab="tab-incomplete">Incomplete Files</button>
       <button class="reports-tab" data-tab="tab-nocontact">No Contact</button>
       <button class="reports-tab" data-tab="tab-hemap">HEMAP</button>
       <button class="reports-tab" data-tab="tab-hud">HUD</button>
@@ -410,29 +409,6 @@
         <div id="chciHistory">
           <p style="color:var(--text-muted);font-size:0.875rem;">Loading…</p>
         </div>
-      </div>
-    </div>
-
-    <!-- ══ Incomplete Files panel ════════════════════════════════════════════════ -->
-    <div class="reports-panel no-print" id="tab-incomplete">
-      <div style="margin-bottom:1rem;" class="no-print">
-        <h3 style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--text-muted);margin-bottom:0.75rem;">
-          Incomplete Client Files
-        </h3>
-        <div style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;">
-          <div class="form-group" style="margin:0;min-width:180px;">
-            <label style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">Counselor</label>
-            <select id="incompleteCounselor" style="font-size:0.875rem;">
-              <option value="">All Counselors</option>
-            </select>
-          </div>
-          <button id="loadIncompleteBtn" class="btn btn-primary btn-sm">Load</button>
-        </div>
-      </div>
-      <div id="incompleteResult"></div>
-      <div id="incompleteSaveBar" class="hidden" style="display:none;margin-top:1rem;display:flex;gap:0.75rem;align-items:center;">
-        <button id="incompletesSaveBtn" class="btn btn-primary btn-sm">Save AMI &amp; R/E Changes</button>
-        <span id="incompleteSaveMsg" class="hidden" style="font-size:0.8125rem;"></span>
       </div>
     </div>
 
@@ -782,7 +758,6 @@
     import { requireAuth, setupNav } from './js/auth.js';
     import { initCdbgReports, initCourtReport } from './js/reports.js?v=11';
     import { initChciReports } from './js/chci-reports.js?v=3';
-    import { initIncompleteReport } from './js/incomplete-report.js';
     import { initNoContactReport } from './js/no-contact-report.js';
     import { initHemapLog } from './js/hemap-reports.js';
     import { initHudReports }     from './js/hud-reports.js';
@@ -820,7 +795,6 @@
 
       await initCdbgReports(user, profile);
       initChciReports();
-      await initIncompleteReport(user, profile);
       await initNoContactReport(user, profile);
       await initHemapLog(user, profile);
 

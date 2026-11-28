@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Incomplete Files — Home Stabilization Program</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <nav class="nav"></nav>
+
+  <main class="page">
+    <div class="page-header">
+      <div class="page-header-text">
+        <h2>Incomplete Client Files</h2>
+        <p>Clients with missing required fields — AMI, race/ethnicity, or other intake data.</p>
+      </div>
+    </div>
+
+    <div style="display:flex;gap:0.75rem;align-items:flex-end;flex-wrap:wrap;margin-bottom:1.25rem;">
+      <div class="form-group" style="margin:0;min-width:180px;">
+        <label style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">Counselor</label>
+        <select id="incompleteCounselor" style="font-size:0.875rem;">
+          <option value="">All Counselors</option>
+        </select>
+      </div>
+      <button id="loadIncompleteBtn" class="btn btn-primary btn-sm">Load</button>
+    </div>
+
+    <div id="incompleteResult"></div>
+
+    <div id="incompleteSaveBar" style="display:none;margin-top:1rem;display:flex;gap:0.75rem;align-items:center;">
+      <button id="incompletesSaveBtn" class="btn btn-primary btn-sm">Save AMI &amp; R/E Changes</button>
+      <span id="incompleteSaveMsg" style="font-size:0.8125rem;"></span>
+    </div>
+  </main>
+
+  <script type="module">
+    import { requireAuth, setupNav } from './js/auth.js';
+    import { initIncompleteReport }  from './js/incomplete-report.js';
+
+    requireAuth(async (user, profile) => {
+      setupNav(profile, 'incomplete-files');
+      await initIncompleteReport(user, profile);
+    });
+  </script>
+</body>
+</html>

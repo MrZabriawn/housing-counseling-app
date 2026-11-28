@@ -26,8 +26,9 @@
 
 import { db }           from './firebase-config.js';
 import { QREW_API_KEY } from './app-config.js';
+import { triggerSurveyClosure } from './survey-utils.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
-import { amiDisplayLabel, AWARD_TYPES } from './data.js';
+import { amiDisplayLabel, amiCategory, toTitleCase, AWARD_TYPES } from './data.js';
 import { openDrivePicker, openDriveFolderPicker } from './picker.js';
 import {
   collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, orderBy, query, serverTimestamp
@@ -228,21 +229,21 @@ function renderQrewUI() {
 
 // ── AMI helpers ───────────────────────────────────────────────────────────────
 
-const AMI_NUMERIC = {
-  'Extremely Low': 30,
-  'Low':           50,
-  'Moderate':      80,
-  'Non-Moderate':  120,
-  // legacy
-  'Very Low':         50,
-  'Non Low-Moderate': 120,
+// amiCategory() (from data.js) normalises every historical string variant —
+// short forms ('Low', 'Moderate'), canonical labels ('Low Income'), range
+// strings ('51-80%'), etc. — before this lookup runs, so only 4 entries needed.
+const CANONICAL_AMI_NUMERIC = {
+  'Extremely Low Income': 30,
+  'Very Low Income':      50,
+  'Low Income':           80,
+  'Non Low-Moderate':     120,
 };
 
 function amiNumeric(val) {
   if (val == null || val === '') return 120;
   const n = Number(val);
   if (!isNaN(n) && n > 0) return n;
-  return AMI_NUMERIC[String(val)] ?? 120;
+  return CANONICAL_AMI_NUMERIC[amiCategory(String(val))] ?? 120;
 }
 
 function amiTier(label) {
@@ -714,9 +715,30 @@ async function saveEdit() {
 
     const idx = allRows.findIndex(x => x.id === editingId);
     if (idx !== -1) allRows[idx] = { ...allRows[idx], ...updates };
-
-    closeModal();
     render();
+
+    // Trigger survey on closure
+    if (isClosed && _editingRecord?.clientId) {
+      try {
+        const clientSnap = await getDoc(doc(db, 'clients', _editingRecord.clientId));
+        const clientData = clientSnap.exists() ? clientSnap.data() : {};
+        const result = await triggerSurveyClosure(_editingRecord.clientId, { ...clientData, ...closureFields });
+        const noteEl = document.getElementById('higSurveyNote');
+        if (noteEl) {
+          noteEl.textContent = result.emailSent
+            ? `Survey link sent to ${result.email}.`
+            : 'No email on file — survey token created but not sent.';
+          noteEl.classList.remove('hidden');
+          setTimeout(() => { closeModal(); }, 2500);
+        } else {
+          closeModal();
+        }
+      } catch (_) {
+        closeModal();
+      }
+    } else {
+      closeModal();
+    }
 
     // Push status to Qrew in the background (non-blocking)
     if (qrewJobId && status !== prevStatus) {
@@ -953,7 +975,4 @@ function esc(str) {
   return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+

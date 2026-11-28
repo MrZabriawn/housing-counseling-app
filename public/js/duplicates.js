@@ -1,6 +1,7 @@
 ﻿import { db } from './firebase-config.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
 import { isDemoMode, demoClientName } from './demo-mode.js';
+import { toTitleCase } from './data.js';
 import {
   findReasons, pairKey, confidenceColor, confidenceLabel, confRank,
 } from './duplicate-scanner.js';
@@ -30,9 +31,6 @@ function escHtml(str) {
 }
 function escAttr(str) {
   return (str || '').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
-}
-function toTitleCase(str) {
-  return (str || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 }
 function fmtLastSession(ts) {
   if (!ts) return '—';
@@ -386,7 +384,7 @@ async function performMerge() {
     const mergedAreas = [...new Set([...(keep.areasOfInterest || []), ...(drop.areasOfInterest || [])].filter(Boolean))];
 
     const allSessSnap = await getDocs(collection(db, 'clients', keepId, 'sessions'));
-    const allSessions = allSessSnap.docs.map(d => d.data());
+    const allSessions = allSessSnap.docs.map(d => d.data()).filter(s => !s.deleted);
     const sessionCount      = allSessions.length;
     const totalOutcomeValue = allSessions.reduce((s, r) => s + (Number(r.dollarsAwarded) || 0), 0);
 

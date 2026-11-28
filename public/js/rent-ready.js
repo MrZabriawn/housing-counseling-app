@@ -1,6 +1,7 @@
 ﻿import { db } from './firebase-config.js';
+import { triggerSurveyClosure } from './survey-utils.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
-import { amiCategory } from './data.js';
+import { amiCategory, toTitleCase, HOME_ARP_QPS } from './data.js';
 import {
   collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, orderBy, query, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -8,29 +9,6 @@ import {
 const STATUS_LABELS = { waitlisted: 'Waitlisted', placed: 'Placed', inactive: 'Inactive' };
 const STATUS_COLORS = { waitlisted: 'badge-blue', placed: 'badge-green', inactive: 'badge-gray' };
 
-const HOME_ARP_QPS = {
-  QP1: { label: 'QP1 — Homeless', subTypes: [
-    { value: 'QP1-1', label: 'Par. 1 — Literally Homeless' },
-    { value: 'QP1-2', label: 'Par. 2 — Imminent Risk of Homelessness' },
-    { value: 'QP1-3', label: 'Par. 3 — Homeless Under Other Federal Statutes' },
-  ]},
-  QP2: { label: 'QP2 — At Risk of Homelessness', subTypes: [
-    { value: 'QP2-1', label: 'Par. 1 — Individuals and Families' },
-    { value: 'QP2-2', label: 'Par. 2 — Unaccompanied Children and Youth' },
-    { value: 'QP2-3', label: 'Par. 3 — Families with Children and Youth' },
-  ]},
-  QP3: { label: 'QP3 — Fleeing / Attempting to Flee', subTypes: [
-    { value: 'QP3-DV',     label: 'Domestic Violence' },
-    { value: 'QP3-Dating', label: 'Dating Violence' },
-    { value: 'QP3-SA',     label: 'Sexual Assault' },
-    { value: 'QP3-Stalk',  label: 'Stalking' },
-    { value: 'QP3-HT',     label: 'Human Trafficking' },
-  ]},
-  QP4: { label: 'QP4 — Other Families Requiring Services', subTypes: [
-    { value: 'QP4-2i',  label: 'Par. 2.i — At Greatest Risk of Housing Instability' },
-    { value: 'QP4-2ii', label: 'Par. 2.ii — At Greatest Risk of Housing Instability' },
-  ]},
-};
 
 let allRows        = [];
 let _allClients    = [];
@@ -322,11 +300,41 @@ async function saveEdit() {
 
     await updateDoc(doc(db, 'rentList', editingId), updates);
 
+    // Sync closure to linked client profile
+    if ((isPlaced || isInactive) && _editingRecord?.clientId) {
+      await updateDoc(doc(db, 'clients', _editingRecord.clientId), {
+        status:    'closed',
+        updatedAt: serverTimestamp(),
+        ...closureFields,
+      });
+    }
+
     const idx = allRows.findIndex(x => x.id === editingId);
     if (idx !== -1) allRows[idx] = { ...allRows[idx], ...updates };
-
-    closeModal();
     render();
+
+    // Trigger survey on closure
+    if ((isPlaced || isInactive) && _editingRecord?.clientId) {
+      try {
+        const clientSnap = await getDoc(doc(db, 'clients', _editingRecord.clientId));
+        const clientData = clientSnap.exists() ? clientSnap.data() : {};
+        const result = await triggerSurveyClosure(_editingRecord.clientId, { ...clientData, ...closureFields });
+        const noteEl = document.getElementById('rrSurveyNote');
+        if (noteEl) {
+          noteEl.textContent = result.emailSent
+            ? `Survey link sent to ${result.email}.`
+            : 'No email on file — survey token created but not sent.';
+          noteEl.classList.remove('hidden');
+          setTimeout(() => { closeModal(); }, 2500);
+        } else {
+          closeModal();
+        }
+      } catch (_) {
+        closeModal();
+      }
+    } else {
+      closeModal();
+    }
   } catch (err) {
     errorEl.textContent = 'Save failed: ' + err.message;
     errorEl.classList.remove('hidden');
@@ -600,7 +608,4 @@ function esc(str) {
   return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+

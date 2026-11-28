@@ -130,6 +130,35 @@ export const BILLING_TYPES = ['In-Person', 'Case Management Activity', 'Court', 
 
 export const RX_GUARANTORS = ['NOFA', 'Anti-Pred', 'CHCI', 'HEMAP', 'M&D', 'Non-Billable'];
 
+export function toTitleCase(str) {
+  if (!str) return str;
+  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+}
+
+export const HOME_ARP_QPS = {
+  QP1: { label: 'QP1 — Homeless', subTypes: [
+    { value: 'QP1-1', label: 'Par. 1 — Literally Homeless' },
+    { value: 'QP1-2', label: 'Par. 2 — Imminent Risk of Homelessness' },
+    { value: 'QP1-3', label: 'Par. 3 — Homeless Under Other Federal Statutes' },
+  ]},
+  QP2: { label: 'QP2 — At Risk of Homelessness', subTypes: [
+    { value: 'QP2-1', label: 'Par. 1 — Individuals and Families' },
+    { value: 'QP2-2', label: 'Par. 2 — Unaccompanied Children and Youth' },
+    { value: 'QP2-3', label: 'Par. 3 — Families with Children and Youth' },
+  ]},
+  QP3: { label: 'QP3 — Fleeing / Attempting to Flee', subTypes: [
+    { value: 'QP3-DV',     label: 'Domestic Violence' },
+    { value: 'QP3-Dating', label: 'Dating Violence' },
+    { value: 'QP3-SA',     label: 'Sexual Assault' },
+    { value: 'QP3-Stalk',  label: 'Stalking' },
+    { value: 'QP3-HT',     label: 'Human Trafficking' },
+  ]},
+  QP4: { label: 'QP4 — Other Families Requiring Services', subTypes: [
+    { value: 'QP4-2i',  label: 'Par. 2.i — At Greatest Risk of Housing Instability' },
+    { value: 'QP4-2ii', label: 'Par. 2.ii — At Greatest Risk of Housing Instability' },
+  ]},
+};
+
 export const DEFAULT_RATE = 48.5;
 export const COURT_RATE   = 2.0;
 

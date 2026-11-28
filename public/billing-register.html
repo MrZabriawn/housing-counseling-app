@@ -25,14 +25,39 @@
       <div style="display:flex;gap:0.5rem;align-items:center;">
         <select id="brProgramFilter" style="font-size:0.8125rem;padding:0.3rem 0.5rem;border:1px solid var(--border);border-radius:var(--radius);">
           <option value="">All Programs</option>
-          <option value="CHCI">CHCI</option>
-          <option value="HEMAP">HEMAP</option>
-          <option value="HUD">HUD</option>
-          <option value="JTBC">JTBC</option>
         </select>
         <button id="brRefreshBtn" class="btn btn-secondary btn-sm">↺ Refresh</button>
       </div>
-      <button id="brAddBtn" class="btn btn-primary btn-sm">+ Manual Entry</button>
+      <div style="display:flex;gap:0.5rem;">
+        <button id="brManageBtn" class="btn btn-secondary btn-sm">⚙ Programs &amp; Streams</button>
+        <button id="brAddBtn" class="btn btn-primary btn-sm">+ Manual Entry</button>
+      </div>
+    </div>
+
+    <!-- Manage Programs & Streams (hidden by default) -->
+    <div id="brManageSection" style="display:none;margin-bottom:1rem;" class="card">
+      <p style="font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin:0 0 0.75rem;">Manage Programs &amp; Streams</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;">
+        <div>
+          <p style="font-size:0.8125rem;font-weight:600;margin:0 0 0.4rem;">Programs</p>
+          <div id="brProgramList" style="font-size:0.875rem;margin-bottom:0.5rem;"></div>
+          <div style="display:flex;gap:0.4rem;">
+            <input type="text" id="brNewProgram" placeholder="New program…" style="flex:1;font-size:0.875rem;">
+            <button id="brAddProgramBtn" class="btn btn-primary btn-sm">Add</button>
+          </div>
+        </div>
+        <div>
+          <p style="font-size:0.8125rem;font-weight:600;margin:0 0 0.4rem;">Streams</p>
+          <div id="brStreamList" style="font-size:0.875rem;margin-bottom:0.5rem;"></div>
+          <div style="display:flex;gap:0.4rem;">
+            <input type="text" id="brNewStream" placeholder="New stream…" style="flex:1;font-size:0.875rem;">
+            <button id="brAddStreamBtn" class="btn btn-primary btn-sm">Add</button>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:0.75rem;text-align:right;">
+        <button id="brManageCloseBtn" class="btn btn-secondary btn-sm">Done</button>
+      </div>
     </div>
 
     <!-- Manual entry form (hidden by default) -->
@@ -43,10 +68,12 @@
           <label style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">Program *</label>
           <select id="brManualProgram" style="font-size:0.875rem;width:100%;">
             <option value="">— Select —</option>
-            <option value="CHCI">CHCI</option>
-            <option value="HEMAP">HEMAP</option>
-            <option value="HUD">HUD</option>
-            <option value="JTBC">JTBC</option>
+          </select>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">Stream</label>
+          <select id="brManualStream" style="font-size:0.875rem;width:100%;">
+            <option value="">— None —</option>
           </select>
         </div>
         <div class="form-group" style="margin:0;">
@@ -58,8 +85,8 @@
           <input type="number" id="brManualAmount" min="0" step="0.01" placeholder="0.00" style="font-size:0.875rem;width:100%;">
         </div>
         <div class="form-group" style="margin:0;">
-          <label style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">Notes / Stream</label>
-          <input type="text" id="brManualNotes" placeholder="e.g. D&D, F2F, HUD" style="font-size:0.875rem;width:100%;">
+          <label style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);">Notes</label>
+          <input type="text" id="brManualNotes" placeholder="Optional notes…" style="font-size:0.875rem;width:100%;">
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:0.75rem;">
@@ -75,6 +102,7 @@
         <thead>
           <tr style="background:#f8f9fb;">
             <th style="padding:0.45rem 0.75rem;border-bottom:2px solid var(--border);text-align:left;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);">Program</th>
+            <th style="padding:0.45rem 0.75rem;border-bottom:2px solid var(--border);text-align:left;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);">Stream</th>
             <th style="padding:0.45rem 0.75rem;border-bottom:2px solid var(--border);text-align:left;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);">Month</th>
             <th style="padding:0.45rem 0.75rem;border-bottom:2px solid var(--border);text-align:right;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);">Amount</th>
             <th style="padding:0.45rem 0.75rem;border-bottom:2px solid var(--border);text-align:left;font-size:0.72rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);">Status</th>
@@ -85,7 +113,7 @@
           </tr>
         </thead>
         <tbody id="brRegisterBody">
-          <tr><td colspan="8" style="text-align:center;padding:2rem;color:var(--text-muted);">Loading…</td></tr>
+          <tr><td colspan="9" style="text-align:center;padding:2rem;color:var(--text-muted);">Loading…</td></tr>
         </tbody>
       </table>
     </div>

@@ -44,6 +44,13 @@ service cloud.firestore {
       allow read: if isSignedIn();
     }
 
+    // payoppsPlacements is written by the PayOpps service account (via IAM,
+    // which bypasses these rules) and read/updated by Cloud Functions (Admin SDK,
+    // also bypasses rules). Browser sessions have no business touching it.
+    match /payoppsPlacements/{id} {
+      allow read, write: if false;
+    }
+
     // Staff can read and write any collection. The boundary is the domain
     // check in isStaff() — being signed in to Google is not enough.
     match /{document=**} {

@@ -124,7 +124,8 @@ export function setupNav(profile, activePage) {
             <a href="settings.html"          data-page="settings">Settings</a>
             <a href="import.html"            data-page="import">Import</a>
             <a href="duplicates.html"        data-page="duplicates">Duplicates</a>
-            <a href="billing-register.html" data-page="billing-register">Billing Register</a>
+            <a href="billing-register.html"  data-page="billing-register">Billing Register</a>
+            <a href="incomplete-files.html"  data-page="incomplete-files">Incomplete Files</a>
           </div>
         </div>
 

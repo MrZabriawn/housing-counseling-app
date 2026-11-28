@@ -1,6 +1,7 @@
 'use strict';
 
-const { onRequest } = require('firebase-functions/v2/https');
+const { onRequest }        = require('firebase-functions/v2/https');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const admin = require('firebase-admin');
 const https = require('https');
 
@@ -165,6 +166,107 @@ function postJson(url, body) {
     req.end();
   });
 }
+
+// ── PayOpps placement consumer ────────────────────────────────────────────────
+//
+// PayOpps writes to payoppsPlacements/{clientId}_{tenantId} whenever a manager
+// links a tenancy to a counseling client, and again nightly for any changes.
+// This trigger picks that up and applies it to the rentList row.
+
+// Fields PayOpps owns. We skip processing if none of them changed — that means
+// the write was our own write-back (applied/appliedAt/appliedTo/skippedReason),
+// which would otherwise cause an infinite loop.
+const PAYOPPS_OWNED_FIELDS = [
+  'clientId', 'tenantId', 'propertyId', 'propertyAddress',
+  'monthlyRentAgreed', 'placedMoveInDate', 'suggestedStatus',
+  'tenancyStatus', 'tenancyEnded', 'complete', 'missing', 'restricted',
+];
+
+function payoppsFieldsChanged(before, after) {
+  return PAYOPPS_OWNED_FIELDS.some(
+    f => JSON.stringify(before[f]) !== JSON.stringify(after[f])
+  );
+}
+
+exports.applyPayOppsPlacement = onDocumentWritten(
+  { document: 'payoppsPlacements/{id}' },
+  async (event) => {
+    const afterSnap = event.data.after;
+    if (!afterSnap.exists) return; // deletion — nothing to do
+
+    const after  = afterSnap.data();
+    const before = event.data.before.exists ? event.data.before.data() : {};
+
+    // Skip our own write-back; only process when PayOpps changed something real.
+    if (event.data.before.exists && !payoppsFieldsChanged(before, after)) return;
+
+    const placementRef = afterSnap.ref;
+    const { clientId, tenancyEnded, complete, suggestedStatus, missing } = after;
+
+    const writeBack = (fields) =>
+      placementRef.update({ ...fields, appliedAt: admin.firestore.FieldValue.serverTimestamp() });
+
+    if (!clientId) {
+      return writeBack({ applied: false, skippedReason: 'no_client_id' });
+    }
+
+    // Tenancy has already ended — record it, don't place
+    if (tenancyEnded === true) {
+      return writeBack({ applied: false, skippedReason: 'tenancy_ended' });
+    }
+
+    // Placement data is incomplete — can't flip status to placed
+    if (!complete || suggestedStatus !== 'Placed') {
+      const reason = complete ? 'no_suggested_status' : `incomplete:${(missing || []).join(',')}`;
+      return writeBack({ applied: false, skippedReason: reason });
+    }
+
+    // Find the most recent non-inactive rentList row for this client
+    let rrSnap;
+    try {
+      rrSnap = await db.collection('rentList')
+        .where('clientId', '==', clientId)
+        .where('status', 'in', ['waitlisted', 'placed'])
+        .get();
+    } catch (err) {
+      console.error('applyPayOppsPlacement: rentList query failed', clientId, err.message);
+      return writeBack({ applied: false, skippedReason: 'query_error' });
+    }
+
+    if (rrSnap.empty) {
+      // Client was housed through PayOpps but never added to Rent Ready.
+      // Don't create a row — flag it for a counselor to handle.
+      return writeBack({ applied: false, skippedReason: 'no_rent_list_row' });
+    }
+
+    // Multiple rows: take the most recently enrolled
+    const rrDoc = rrSnap.docs.reduce((latest, d) => {
+      const a = latest.data().enrolledAt?.toMillis?.() || 0;
+      const b = d.data().enrolledAt?.toMillis?.() || 0;
+      return b > a ? d : latest;
+    });
+
+    // Build the update — map PayOpps' "Placed" to our stored enum value
+    const moveInStr = after.placedMoveInDate || '';
+    const rrUpdate = {
+      status:            'placed',
+      propertyAddress:   after.propertyAddress   || '',
+      monthlyRentAgreed: after.monthlyRentAgreed  ?? null,
+      placedMoveInDate:  moveInStr ? new Date(moveInStr + 'T12:00:00') : null,
+      _placedViaPayOpps: true,
+      updatedAt:         admin.firestore.FieldValue.serverTimestamp(),
+    };
+
+    try {
+      await db.collection('rentList').doc(rrDoc.id).update(rrUpdate);
+    } catch (err) {
+      console.error('applyPayOppsPlacement: rentList update failed', rrDoc.id, err.message);
+      return writeBack({ applied: false, skippedReason: 'write_error' });
+    }
+
+    return writeBack({ applied: true, appliedTo: rrDoc.id });
+  }
+);
 
 // Qrew status values this endpoint accepts, all map directly to Housing statuses.
 const QREW_TO_HOUSING = {

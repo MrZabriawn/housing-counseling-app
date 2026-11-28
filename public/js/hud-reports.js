@@ -38,6 +38,17 @@ const LABEL_COL    = 1;
 const TOTAL_COL    = 33;   // column AG
 // Day d → column d+1
 
+// Returns true when a session should count as HUD NOFA. Two paths can produce
+// a NOFA session:
+//   1. Client-profile session modal: rxNumber is chosen from the rxNumbers
+//      subcollection and will be in nofaRxSet.
+//   2. edit-entry.js (PAR/CML admin modal): rxNumber may be a free-text entry
+//      not in the subcollection, but rxGuarantor is set to 'NOFA' on the doc.
+// Checking both prevents sessions from path 2 from silently disappearing.
+function isNofaSession(s, nofaRxSet) {
+  return nofaRxSet.has((s.rxNumber || '').trim()) || s.rxGuarantor === 'NOFA';
+}
+
 // ── Module state ──────────────────────────────────────────────────────────────
 let _counselors = [];
 let _year       = 0;
@@ -274,7 +285,7 @@ async function refreshStatus() {
     const TD = 'style="padding:0.45rem 0.75rem;border-bottom:1px solid var(--border);"';
 
     const rows = data.counselors.filter(c => c.active !== false).map(c => {
-      const mySessions  = data.sessions.filter(s => s.counselor === c.name && data.nofaRxSet.has((s.rxNumber||'').trim()) && (parseFloat(s.hours) || 0) > 0);
+      const mySessions  = data.sessions.filter(s => s.counselor === c.name && isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0);
       const myTM        = data.hudEvents.filter(e => e.counselorId === c.id);
       const cmlSessions = mySessions.filter(s => s.hudType === 'case_management');
       const parEntries  = mySessions.length + myTM.length;
@@ -477,7 +488,7 @@ async function genCAL(data) {
 
   // All sessions in this month whose rxNumber is an active NOFA Rx
   const rows = sessions
-    .filter(s => nofaRxSet.has((s.rxNumber || '').trim()))
+    .filter(s => isNofaSession(s, nofaRxSet))
     .map(s => {
       const c = clientMap[s.clientId] || {};
       return {
@@ -583,7 +594,7 @@ async function buildPAR(counselor, data) {
   Object.keys(S1_ROWS).forEach(row => { s1DayTotals[row] = {}; });
 
   sessions
-    .filter(s => s.counselor === counselor.name && nofaRxSet.has((s.rxNumber || '').trim()))
+    .filter(s => s.counselor === counselor.name && isNofaSession(s, nofaRxSet))
     .forEach(s => {
       const day = s.dateObj.getDate();
       // hudType 'case_management' → Processing-Intake; Group Education types → Group Education; default → Counseling
@@ -698,23 +709,30 @@ async function buildPAR(counselor, data) {
     if (hrs) { ws.getCell(S3_ROW, d + 1).value = hrs; s3Total += hrs; }
   }
 
-  // ── Section 4 (non-HUD hours) ─────────────────────────────────────────────
+  // ── Section 4 (non-HUD billable hours) ───────────────────────────────────────
+  // Sum actual hours logged under non-NOFA guarantors (CHCI, HEMAP, Anti-Pred,
+  // etc.) for this counselor. This gives a "full day" view alongside HUD hours.
+  const s4DayTotals = {};
+  sessions
+    .filter(s =>
+      s.counselor === counselor.name &&
+      !isNofaSession(s, nofaRxSet) &&
+      (parseFloat(s.hours) || 0) > 0
+    )
+    .forEach(s => {
+      const day = s.dateObj.getDate();
+      s4DayTotals[day] = (s4DayTotals[day] || 0) + (parseFloat(s.hours) || 0);
+    });
+
   ws.getCell(85, LABEL_COL).value = 'SECTION 4 – NON-HUD HOURS';
   ws.getCell(85, LABEL_COL).font  = { bold: true };
-  ws.getCell(S4_ROW, LABEL_COL).value = 'Non-HUD Hours (scheduled − grant hours, min 0)';
+  ws.getCell(S4_ROW, LABEL_COL).value = 'Non-HUD Billable Hours';
   let s4Total = 0;
   for (let d = 1; d <= daysInMonth; d++) {
-    const s1h = Object.values(s1DayTotals).reduce((t, days) => t + (days[d] || 0), 0);
-    const s2h = s2Days[d] || 0;
-    const s3h = s3Days[d] || 0;
-    const grantHrs = s1h + s2h + s3h;
-    const dateStr = `${year}-${String(mon).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
-    const sched = parseFloat(schedHrs[dateStr]) || 0;
-    if (grantHrs === 0 && sched === 0) continue; // no entries → leave blank
-    const fill = sched > 0 ? Math.max(0, sched - grantHrs) : Math.max(0, 8 - grantHrs);
-    if (fill > 0) {
-      ws.getCell(S4_ROW, d + 1).value = +fill.toFixed(4);
-      s4Total += fill;
+    const hrs = s4DayTotals[d] || 0;
+    if (hrs > 0) {
+      ws.getCell(S4_ROW, d + 1).value = +hrs.toFixed(4);
+      s4Total += hrs;
     }
   }
   if (s4Total) ws.getCell(S4_ROW, TOTAL_COL).value = +s4Total.toFixed(4);
@@ -750,7 +768,7 @@ async function buildCML(counselor, data) {
   const cmSessions = sessions.filter(s =>
     s.counselor === counselor.name &&
     s.hudType === 'case_management' &&
-    nofaRxSet.has((s.rxNumber || '').trim())
+    isNofaSession(s, nofaRxSet)
   );
 
   const wb = newWB();
@@ -862,7 +880,7 @@ async function genINV(data) {
 
   activeCounselors.forEach(c => {
     const s1Hrs = sessions
-      .filter(s => s.counselor === c.name && nofaRxSet.has((s.rxNumber || '').trim()))
+      .filter(s => s.counselor === c.name && isNofaSession(s, nofaRxSet))
       .reduce((sum, s) => sum + (parseFloat(s.hours) || 0), 0);
     const s23Hrs = hudEvents
       .filter(e => e.counselorId === c.id)

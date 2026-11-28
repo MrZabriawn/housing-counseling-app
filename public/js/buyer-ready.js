@@ -1,6 +1,7 @@
 ﻿import { db } from './firebase-config.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
-import { amiCategory } from './data.js';
+import { amiCategory, toTitleCase } from './data.js';
+import { triggerSurveyClosure } from './survey-utils.js';
 import {
   collection, getDocs, doc, getDoc, addDoc, updateDoc, deleteDoc, orderBy, query, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -279,7 +280,7 @@ async function saveEdit() {
         return {
           closureOutcomeRaw:   'did_not_purchase',
           closureOutcome:      `Did Not Purchase — ${reason}`,
-          closureDate:         new Date(),
+          closureDate:         new Date(new Date().toISOString().split('T')[0] + 'T12:00:00'),
           closureOutcomeValue: 0,
           closureAwardType:    '',
           loanAmount:          0,
@@ -321,9 +322,26 @@ async function saveEdit() {
 
     const idx = allRows.findIndex(x => x.id === editingId);
     if (idx !== -1) allRows[idx] = { ...allRows[idx], ...updates };
-
-    closeModal();
     render();
+
+    // Trigger survey on closure
+    if (isClosed && _editingRecord?.clientId) {
+      try {
+        const clientSnap = await getDoc(doc(db, 'clients', _editingRecord.clientId));
+        const clientData = clientSnap.exists() ? clientSnap.data() : {};
+        const result = await triggerSurveyClosure(_editingRecord.clientId, { ...clientData, ...closureFields });
+        const noteEl = document.getElementById('ccaSurveyNote');
+        if (noteEl) {
+          noteEl.textContent = result.emailSent
+            ? `Survey link sent to ${result.email}.`
+            : 'No email on file — survey token created but not sent.';
+          noteEl.classList.remove('hidden');
+          setTimeout(() => { closeModal(); }, 2500);
+          return;
+        }
+      } catch (_) {}
+    }
+    closeModal();
   } catch (err) {
     errorEl.textContent = 'Save failed: ' + err.message;
     errorEl.classList.remove('hidden');
@@ -596,8 +614,5 @@ function esc(str) {
   return (str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 

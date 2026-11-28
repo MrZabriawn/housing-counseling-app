@@ -26,7 +26,7 @@
 import { db } from './firebase-config.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
 import { isDemoMode, demoClientName } from './demo-mode.js';
-import { COUNSELING_TYPES } from './data.js';
+import { COUNSELING_TYPES, toTitleCase } from './data.js';
 import {
   collection, addDoc, getDocs, getDoc, doc, updateDoc, query, orderBy, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -1196,10 +1196,7 @@ function fmtDateLong(ts) {
   return d.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 
 function escHtml(str) {
   return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

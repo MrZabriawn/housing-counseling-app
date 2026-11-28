@@ -1,6 +1,6 @@
 ﻿import { db } from './firebase-config.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
-import { amiCategory, AMI_IMPORT_MAP } from './data.js';
+import { amiCategory, AMI_IMPORT_MAP, toTitleCase } from './data.js';
 import {
   findReasons, pairKey, confidenceColor, confidenceLabel, confRank,
 } from './duplicate-scanner.js';
@@ -578,10 +578,7 @@ async function applyRemap() {
 
 // ── Client Name Title Case (All-Caps → Title Case, clients collection) ────────
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 
 function isAllCaps(str) {
   if (!str || str.trim().length < 2) return false;

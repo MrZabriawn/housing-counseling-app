@@ -1,8 +1,9 @@
 ﻿import { db } from './firebase-config.js';
-import { EMAIL_SERVICE_URL, GOOGLE_CHAT_CLOSURE_WEBHOOK, QREW_API_KEY } from './app-config.js';
+import { QREW_API_KEY } from './app-config.js';
+import { detectProgramBlock, triggerSurveyClosure } from './survey-utils.js';
 import { requireAuth, setupNav, isAdmin } from './auth.js?v=2';
 import { isDemoMode, demoClientName } from './demo-mode.js';
-import { COUNSELING_TYPES, RE_CODES, AWARD_TYPES, BILLING_TYPES, RX_GUARANTORS, amiDisplayLabel, amiCategory, computeAmiPercent } from './data.js';
+import { COUNSELING_TYPES, RE_CODES, AWARD_TYPES, BILLING_TYPES, RX_GUARANTORS, amiDisplayLabel, amiCategory, computeAmiPercent, toTitleCase, HOME_ARP_QPS } from './data.js';
 import { openDrivePicker } from './picker.js';
 import {
   doc, getDoc, updateDoc, collection, getDocs, addDoc, deleteDoc,
@@ -29,29 +30,6 @@ let _ccaListEntry     = null; // full ccaList doc data for this client
 let _higListEntry     = null; // full higWaitlist doc data for this client
 
 // ── HOME-ARP QP data ──────────────────────────────────────────────────────────
-const HOME_ARP_QPS = {
-  QP1: { subTypes: [
-    { value: 'QP1-1', label: 'Par. 1 — Literally Homeless' },
-    { value: 'QP1-2', label: 'Par. 2 — Imminent Risk of Homelessness' },
-    { value: 'QP1-3', label: 'Par. 3 — Homeless Under Other Federal Statutes' },
-  ]},
-  QP2: { subTypes: [
-    { value: 'QP2-1', label: 'Par. 1 — Individuals and Families' },
-    { value: 'QP2-2', label: 'Par. 2 — Unaccompanied Children and Youth' },
-    { value: 'QP2-3', label: 'Par. 3 — Families with Children and Youth' },
-  ]},
-  QP3: { subTypes: [
-    { value: 'QP3-DV',     label: 'Domestic Violence' },
-    { value: 'QP3-Dating', label: 'Dating Violence' },
-    { value: 'QP3-SA',     label: 'Sexual Assault' },
-    { value: 'QP3-Stalk',  label: 'Stalking' },
-    { value: 'QP3-HT',     label: 'Human Trafficking' },
-  ]},
-  QP4: { subTypes: [
-    { value: 'QP4-2i',  label: 'Par. 2.i — At Greatest Risk of Housing Instability' },
-    { value: 'QP4-2ii', label: 'Par. 2.ii — At Greatest Risk of Housing Instability' },
-  ]},
-};
 
 function updateClientQpSubTypes(preselect = '') {
   const qp  = document.getElementById('clientQpDesig')?.value;
@@ -934,6 +912,54 @@ function wireClientForm() {
       ccaSec.style.display = 'none';
     }
 
+    // List closure sections — show only for lists the client is currently on and not already closed
+    const brSec  = document.getElementById('closeBrSection');
+    const rrSec  = document.getElementById('closeRrSection');
+    const higSec = document.getElementById('closeHigSection');
+
+    if (_ccaListEntry && _ccaListEntry.status !== 'closed') {
+      brSec.classList.remove('hidden');
+      document.getElementById('closeBrCheck').checked            = true;
+      document.getElementById('closeBrOutcome').value            = 'purchased';
+      document.getElementById('closeBrSettlementDate').value     = '';
+      document.getElementById('closeBrPurchasePrice').value      = '';
+      document.getElementById('closeBrLoanAmount').value         = '';
+      document.getElementById('closeBrLender').value             = '';
+      document.getElementById('closeBrCcaProvided').value        = _ccaListEntry.ccaAmount || '';
+      document.getElementById('closeBrNotes').value              = '';
+      document.getElementById('closeBrFields').style.display     = '';
+      toggleCloseBrFields();
+    } else {
+      brSec.classList.add('hidden');
+    }
+
+    if (_rentListEntry && _rentListEntry.status !== 'placed' && _rentListEntry.status !== 'inactive') {
+      rrSec.classList.remove('hidden');
+      document.getElementById('closeRrCheck').checked            = true;
+      document.getElementById('closeRrOutcome').value            = 'placed';
+      document.getElementById('closeRrAddress').value            = '';
+      document.getElementById('closeRrMoveIn').value             = '';
+      document.getElementById('closeRrRent').value               = _rentListEntry.rentRangeMin || '';
+      document.getElementById('closeRrFields').style.display     = '';
+      toggleCloseRrFields();
+    } else {
+      rrSec.classList.add('hidden');
+    }
+
+    if (_higListEntry && _higListEntry.status !== 'closed') {
+      higSec.classList.remove('hidden');
+      document.getElementById('closeHigCheck').checked           = true;
+      document.getElementById('closeHigValue').value             = _higListEntry.closureOutcomeValue || '';
+      document.getElementById('closeHigAwardType').value         = _higListEntry.closureAwardType || 'Direct Assistance';
+      document.getElementById('closeHigNotes').value             = '';
+      document.getElementById('closeHigFields').style.display    = '';
+    } else {
+      higSec.classList.add('hidden');
+    }
+
+    const surveyNoteEl = document.getElementById('closeSurveyNote');
+    if (surveyNoteEl) surveyNoteEl.style.display = 'none';
+
     document.getElementById('closeFileModal').classList.remove('hidden');
   });
 
@@ -1093,10 +1119,7 @@ async function saveClient(msgId = 'clientSaveMsg') {
   }
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 
 // ── Session table ─────────────────────────────────────────────────────────────
 
@@ -1647,6 +1670,217 @@ function renderListSlot(slotId, entry, label, page) {
       <a href="${page}.html" class="btn btn-secondary btn-sm" style="margin-top:0.5rem;display:inline-block;">View on ${escHtml(label)}</a>
     </div>
   `;
+
+  if (page === 'buyer-ready') {
+    const card = slot.querySelector('.program-mini-card');
+    if (card) {
+      const dpaDiv = document.createElement('div');
+      dpaDiv.id = 'dpaDetermination';
+      dpaDiv.style.cssText = 'margin-top:0.75rem;padding-top:0.75rem;border-top:1px solid var(--border);';
+      dpaDiv.innerHTML = buildDpaHtml(entry);
+      card.insertBefore(dpaDiv, card.querySelector('a.btn'));
+      wireDpaListeners(dpaDiv, entry);
+    }
+  }
+}
+
+function buildDpaHtml(entry) {
+  const status      = entry.dpaStatus;
+  const statusLabel = { pending: 'Pending', approved: 'Approved', denied: 'Denied' };
+  const statusColor = { pending: '#d97706', approved: '#15803d', denied: '#dc2626' };
+  const headerRow   = (content) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.35rem;">
+      <span style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">DPA Determination</span>
+      ${content}
+    </div>`;
+
+  if (!status) {
+    return headerRow(`<button class="btn btn-secondary btn-sm dpa-edit-btn">Set Determination</button>`) +
+      `<div style="font-size:0.8125rem;color:var(--text-muted);">No determination on record.</div>`;
+  }
+
+  const color = statusColor[status] || '#374151';
+  const label = statusLabel[status] || status;
+  const lines = [`<span style="font-weight:700;color:${color};">${escHtml(label)}</span>`];
+  if (status === 'approved' && entry.dpaAmount)
+    lines.push(`<strong>${fmtMoney(entry.dpaAmount)}</strong> income-based grant`);
+  if (status === 'approved' && entry.dpaApprovalDate)
+    lines.push(`Approved ${escHtml(entry.dpaApprovalDate)}`);
+  if (entry.dpaWorkshopDate)
+    lines.push(`Workshop ${escHtml(entry.dpaWorkshopDate)}`);
+
+  const actions = `<div style="display:flex;gap:0.4rem;">
+    ${status === 'approved' ? `<button class="btn btn-primary btn-sm dpa-letter-btn">Generate Letter</button>` : ''}
+    <button class="btn btn-secondary btn-sm dpa-edit-btn">Edit</button>
+  </div>`;
+
+  return headerRow(actions) +
+    `<div style="font-size:0.8125rem;line-height:1.6;">${lines.join(' &nbsp;·&nbsp; ')}</div>`;
+}
+
+function wireDpaListeners(dpaDiv, entry) {
+  dpaDiv.querySelector('.dpa-edit-btn')?.addEventListener('click', () => openDpaForm(dpaDiv, entry));
+  dpaDiv.querySelector('.dpa-letter-btn')?.addEventListener('click', () => generateDpaLetter(entry));
+}
+
+function openDpaForm(dpaDiv, entry) {
+  const isApproved = entry.dpaStatus === 'approved';
+  dpaDiv.innerHTML = `
+    <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin-bottom:0.5rem;">DPA Determination</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:0.5rem;margin-bottom:0.5rem;">
+      <div>
+        <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Status</label>
+        <select id="dpaStatusSel" style="font-size:0.8125rem;width:100%;padding:0.3rem 0.4rem;border:1px solid var(--border);border-radius:var(--radius);">
+          <option value="">— None —</option>
+          <option value="pending"  ${entry.dpaStatus==='pending'  ? 'selected' : ''}>Pending</option>
+          <option value="approved" ${entry.dpaStatus==='approved' ? 'selected' : ''}>Approved</option>
+          <option value="denied"   ${entry.dpaStatus==='denied'   ? 'selected' : ''}>Denied</option>
+        </select>
+      </div>
+      <div id="dpaAmountGroup" style="${isApproved ? '' : 'display:none;'}">
+        <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Amount ($)</label>
+        <input type="number" id="dpaAmountInput" value="${entry.dpaAmount || ''}" min="0" step="0.01" placeholder="0.00"
+          style="font-size:0.8125rem;width:100%;padding:0.3rem 0.4rem;border:1px solid var(--border);border-radius:var(--radius);">
+      </div>
+      <div id="dpaApprovalDateGroup" style="${isApproved ? '' : 'display:none;'}">
+        <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Approval Date</label>
+        <input type="date" id="dpaApprovalDateInput" value="${entry.dpaApprovalDate || ''}"
+          style="font-size:0.8125rem;width:100%;padding:0.3rem 0.4rem;border:1px solid var(--border);border-radius:var(--radius);">
+      </div>
+      <div>
+        <label style="font-size:0.72rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Workshop Date <span style="font-weight:400;font-style:italic;">(optional)</span></label>
+        <input type="date" id="dpaWorkshopDateInput" value="${entry.dpaWorkshopDate || ''}"
+          style="font-size:0.8125rem;width:100%;padding:0.3rem 0.4rem;border:1px solid var(--border);border-radius:var(--radius);">
+      </div>
+    </div>
+    <div style="display:flex;gap:0.4rem;align-items:center;">
+      <button class="btn btn-primary btn-sm" id="dpaSaveBtn">Save</button>
+      <button class="btn btn-secondary btn-sm" id="dpaCancelBtn">Cancel</button>
+      <span id="dpaSaveMsg" style="font-size:0.8rem;color:var(--danger,#dc2626);"></span>
+    </div>`;
+
+  const statusSel = dpaDiv.querySelector('#dpaStatusSel');
+  statusSel.addEventListener('change', () => {
+    const show = statusSel.value === 'approved';
+    dpaDiv.querySelector('#dpaAmountGroup').style.display      = show ? '' : 'none';
+    dpaDiv.querySelector('#dpaApprovalDateGroup').style.display = show ? '' : 'none';
+  });
+
+  dpaDiv.querySelector('#dpaCancelBtn').addEventListener('click', () => {
+    dpaDiv.innerHTML = buildDpaHtml(entry);
+    wireDpaListeners(dpaDiv, entry);
+  });
+
+  dpaDiv.querySelector('#dpaSaveBtn').addEventListener('click', async () => {
+    const btn      = dpaDiv.querySelector('#dpaSaveBtn');
+    const msg      = dpaDiv.querySelector('#dpaSaveMsg');
+    const status   = statusSel.value || null;
+    const amount   = status === 'approved' ? (parseFloat(dpaDiv.querySelector('#dpaAmountInput').value) || null) : null;
+    const approved = status === 'approved' ? (dpaDiv.querySelector('#dpaApprovalDateInput').value || null) : null;
+    const workshop = dpaDiv.querySelector('#dpaWorkshopDateInput').value || null;
+
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try {
+      await updateDoc(doc(db, 'ccaList', entry.id), {
+        dpaStatus: status, dpaAmount: amount, dpaApprovalDate: approved, dpaWorkshopDate: workshop,
+      });
+      Object.assign(entry, { dpaStatus: status, dpaAmount: amount, dpaApprovalDate: approved, dpaWorkshopDate: workshop });
+      if (_ccaListEntry) Object.assign(_ccaListEntry, { dpaStatus: status, dpaAmount: amount, dpaApprovalDate: approved, dpaWorkshopDate: workshop });
+      dpaDiv.innerHTML = buildDpaHtml(entry);
+      wireDpaListeners(dpaDiv, entry);
+    } catch (_) {
+      msg.textContent = 'Failed to save.';
+      btn.disabled = false; btn.textContent = 'Save';
+    }
+  });
+}
+
+function generateDpaLetter(entry) {
+  const clientName    = _client?.clientName || '';
+  const streetAddress = _client?.streetAddress || '';
+  const city          = _client?.city || '';
+  const zip           = _client?.zipCode || '';
+  const addressLine   = [streetAddress, city && zip ? `${city}, PA ${zip}` : city || zip].filter(Boolean).join('\n');
+  const counselorName = _profile?.name || '';
+  const amount        = entry.dpaAmount ? fmtMoney(entry.dpaAmount) : '[AMOUNT]';
+  const workshopDate  = entry.dpaWorkshopDate
+    ? new Date(entry.dpaWorkshopDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    : null;
+  const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+  const workshopLine = workshopDate
+    ? `<p>This client completed the required Homeownership Workshop on <strong>${workshopDate}</strong>.</p>`
+    : '';
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>DPA Approval Letter — ${clientName}</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Times New Roman', serif; font-size: 12pt; color: #111; padding: 1in; max-width: 8.5in; }
+  .letterhead { text-align: center; border-bottom: 3px solid #1a2e5a; padding-bottom: 0.5rem; margin-bottom: 1.5rem; }
+  .letterhead h1 { font-size: 22pt; font-weight: 900; letter-spacing: 0.04em; color: #1a2e5a; }
+  .letterhead p { font-size: 10pt; color: #444; margin-top: 0.15rem; }
+  .date-line { text-align: right; margin-bottom: 1.5rem; }
+  .recipient { margin-bottom: 1.5rem; white-space: pre-line; line-height: 1.6; }
+  .re-line { margin-bottom: 1.25rem; }
+  .re-line span { font-weight: bold; }
+  .body p { margin-bottom: 0.9rem; line-height: 1.65; }
+  .sig-block { margin-top: 2.5rem; line-height: 1.8; }
+  .sig-line { border-bottom: 1px solid #111; display: inline-block; min-width: 240px; margin-top: 1.5rem; }
+  @media print {
+    .no-print { display: none; }
+    body { padding: 0.75in; }
+  }
+  .no-print { margin-bottom: 1.5rem; }
+  .no-print button { font-size: 11pt; padding: 0.4rem 1rem; cursor: pointer; border: 1px solid #1a2e5a; background: #1a2e5a; color: #fff; border-radius: 4px; margin-right: 0.5rem; }
+</style>
+</head>
+<body>
+
+<div class="no-print">
+  <button onclick="window.print()">Print / Save PDF</button>
+  <button onclick="window.close()" style="background:#fff;color:#111;">Close</button>
+</div>
+
+<div class="letterhead">
+  <h1>HOUSING OPPORTUNITIES INC.</h1>
+  <p>Home Ownership Initiative — Down Payment Assistance Program</p>
+</div>
+
+<div class="date-line">${today}</div>
+
+<div class="recipient">To Whom It May Concern${addressLine ? ':\n\n' + clientName + '\n' + addressLine : ':'}
+</div>
+
+<div class="re-line"><span>RE: Down Payment Assistance Approval — ${clientName}</span></div>
+
+<div class="body">
+  <p>This letter is to confirm that <strong>${clientName}</strong> has been reviewed and approved to receive Down Payment Assistance through the Housing Opportunities Inc. Home Ownership Initiative (HOI).</p>
+
+  <p>The approved income-based grant amount for this applicant is <strong>${amount}</strong>. This assistance is subject to the terms and conditions of the HOI Down Payment Assistance Program, including availability of funds at the time of closing.</p>
+
+  ${workshopLine}
+
+  <p>Please direct any questions regarding this approval to the undersigned representative.</p>
+
+  <p>Sincerely,</p>
+</div>
+
+<div class="sig-block">
+  <div class="sig-line"></div><br>
+  ${counselorName}<br>
+  Housing Counselor<br>
+  Housing Opportunities Inc.
+</div>
+
+</body>
+</html>`;
+
+  const win = window.open('', '_blank');
+  if (win) { win.document.write(html); win.document.close(); }
 }
 
 async function loadClientSurvey() {
@@ -2260,19 +2494,45 @@ function wireCloseFileModal() {
     }
   });
 
-  // Show/hide agency name field based on referred checkbox
   document.getElementById('referredToAgency').addEventListener('change', (e) => {
     const nameEl = document.getElementById('referralAgencyName');
     if (nameEl) nameEl.style.display = e.target.checked ? '' : 'none';
   });
+
+  // List section toggles
+  document.getElementById('closeBrOutcome').addEventListener('change', toggleCloseBrFields);
+  document.getElementById('closeRrOutcome').addEventListener('change', toggleCloseRrFields);
+  document.getElementById('closeBrCheck').addEventListener('change', e => {
+    document.getElementById('closeBrFields').style.display = e.target.checked ? '' : 'none';
+  });
+  document.getElementById('closeRrCheck').addEventListener('change', e => {
+    document.getElementById('closeRrFields').style.display = e.target.checked ? '' : 'none';
+  });
+  document.getElementById('closeHigCheck').addEventListener('change', e => {
+    document.getElementById('closeHigFields').style.display = e.target.checked ? '' : 'none';
+  });
+}
+
+function toggleCloseBrFields() {
+  const isPurchased = document.getElementById('closeBrOutcome').value === 'purchased';
+  document.getElementById('closeBrPurchasedFields').style.display = isPurchased ? '' : 'none';
+  document.getElementById('closeBrDnpFields').classList.toggle('hidden', isPurchased);
+}
+
+function toggleCloseRrFields() {
+  const isPlaced = document.getElementById('closeRrOutcome').value === 'placed';
+  document.getElementById('closeRrPlacedFields').style.display = isPlaced ? '' : 'none';
+  document.getElementById('closeRrInactiveFields').classList.toggle('hidden', isPlaced);
 }
 
 async function closeFile() {
-  const errorEl  = document.getElementById('closeFileError');
+  const errorEl    = document.getElementById('closeFileError');
   const confirmBtn = document.getElementById('closeFileConfirm');
   errorEl.classList.add('hidden');
   confirmBtn.disabled = true;
   confirmBtn.textContent = 'Closing…';
+
+  let delayedClose = false;
 
   try {
     const dateVal             = document.getElementById('closureDate').value;
@@ -2311,87 +2571,103 @@ async function closeFile() {
     _client.totalDownPayment     = totalDownPayment;
     _client.ccaAmountProvided    = ccaAmountProvided;
 
-    document.getElementById('closeFileModal').classList.add('hidden');
+    // Also close any list entries the user opted to include
+    const brSec  = document.getElementById('closeBrSection');
+    const rrSec  = document.getElementById('closeRrSection');
+    const higSec = document.getElementById('closeHigSection');
+
+    if (_ccaListEntry && !brSec.classList.contains('hidden') && document.getElementById('closeBrCheck').checked) {
+      const isPurchased    = document.getElementById('closeBrOutcome').value === 'purchased';
+      const brSettlementVal = document.getElementById('closeBrSettlementDate').value;
+      const brClosure = isPurchased ? {
+        closureOutcomeRaw:   'purchased',
+        closureOutcome:      'Purchased',
+        closureDate:         brSettlementVal ? new Date(brSettlementVal + 'T12:00:00') : null,
+        closureOutcomeValue: parseFloat(document.getElementById('closeBrPurchasePrice').value) || 0,
+        closureAwardType:    'Direct Assistance',
+        loanAmount:          parseFloat(document.getElementById('closeBrLoanAmount').value) || 0,
+        lenderName:          document.getElementById('closeBrLender').value.trim(),
+        ccaAmountProvided:   parseFloat(document.getElementById('closeBrCcaProvided').value) || 0,
+        dnpReason:           '',
+        closureNotes:        document.getElementById('closeBrNotes').value.trim(),
+      } : {
+        closureOutcomeRaw:   'did_not_purchase',
+        closureOutcome:      `Did Not Purchase — ${document.getElementById('closeBrDnpReason').value}`,
+        closureDate:         new Date(new Date().toISOString().split('T')[0] + 'T12:00:00'),
+        closureOutcomeValue: 0,
+        closureAwardType:    '',
+        loanAmount:          0,
+        lenderName:          '',
+        ccaAmountProvided:   0,
+        dnpReason:           document.getElementById('closeBrDnpReason').value,
+        closureNotes:        document.getElementById('closeBrNotes').value.trim(),
+      };
+      await updateDoc(doc(db, 'ccaList', _ccaListEntry.id), { status: 'closed', ...brClosure, updatedAt: serverTimestamp() });
+      _ccaListEntry = { ..._ccaListEntry, status: 'closed', ...brClosure };
+    }
+
+    if (_rentListEntry && !rrSec.classList.contains('hidden') && document.getElementById('closeRrCheck').checked) {
+      const isPlaced  = document.getElementById('closeRrOutcome').value === 'placed';
+      const moveInVal = document.getElementById('closeRrMoveIn').value;
+      const rrStatus  = isPlaced ? 'placed' : 'inactive';
+      const rrClosure = isPlaced ? {
+        propertyAddress:   document.getElementById('closeRrAddress').value.trim(),
+        placedMoveInDate:  moveInVal ? new Date(moveInVal + 'T12:00:00') : null,
+        monthlyRentAgreed: parseFloat(document.getElementById('closeRrRent').value) || 0,
+        inactiveReason:    '',
+      } : {
+        inactiveReason:    document.getElementById('closeRrInactiveReason').value,
+        propertyAddress:   '',
+        placedMoveInDate:  null,
+        monthlyRentAgreed: 0,
+      };
+      await updateDoc(doc(db, 'rentList', _rentListEntry.id), { status: rrStatus, ...rrClosure, updatedAt: serverTimestamp() });
+      _rentListEntry = { ..._rentListEntry, status: rrStatus, ...rrClosure };
+    }
+
+    if (_higListEntry && !higSec.classList.contains('hidden') && document.getElementById('closeHigCheck').checked) {
+      const higClosure = {
+        closureDate:         dateVal ? new Date(dateVal + 'T12:00:00') : null,
+        closureOutcomeValue: parseFloat(document.getElementById('closeHigValue').value) || 0,
+        closureAwardType:    document.getElementById('closeHigAwardType').value,
+        closureOutcome:      document.getElementById('closeHigNotes').value.trim(),
+      };
+      await updateDoc(doc(db, 'higWaitlist', _higListEntry.id), { status: 'closed', ...higClosure, updatedAt: serverTimestamp() });
+      _higListEntry = { ..._higListEntry, status: 'closed', ...higClosure };
+    }
+
     renderHeader(_client);
-    triggerSurveyClosure(_client).catch(() => {});
+
+    // Fire survey and show inline confirmation
+    let surveyMsg = '';
+    try {
+      const result = await triggerSurveyClosure(clientId, _client);
+      surveyMsg = result.emailSent
+        ? `Survey link sent to ${result.email}.`
+        : 'No email on file — survey not sent. Add one to the profile to enable.';
+    } catch {}
+
+    const surveyNoteEl = document.getElementById('closeSurveyNote');
+    if (surveyNoteEl && surveyMsg) {
+      surveyNoteEl.textContent = surveyMsg;
+      surveyNoteEl.style.display = '';
+      confirmBtn.textContent = 'File Closed ✓';
+      delayedClose = true;
+      setTimeout(() => {
+        document.getElementById('closeFileModal').classList.add('hidden');
+        surveyNoteEl.style.display = 'none';
+      }, 2500);
+    } else {
+      document.getElementById('closeFileModal').classList.add('hidden');
+    }
   } catch (err) {
     errorEl.textContent = 'Failed to close file: ' + err.message;
     errorEl.classList.remove('hidden');
   } finally {
-    confirmBtn.disabled = false;
-    confirmBtn.textContent = 'Close File';
-  }
-}
-
-function detectProgramBlock(counselingType) {
-  const t = (counselingType || '').toLowerCase();
-  if (t === 'pre' || t.includes('pre-purchase') || t.includes('pre purchase')) return 'buyer-ready';
-  if (t.includes('rent')) return 'rent-ready';
-  return null;
-}
-
-async function triggerSurveyClosure(client) {
-  const programBlock   = detectProgramBlock(client.counselingType);
-  const clientEmail    = client.email || '';
-  const expiresAt      = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
-  // Write survey token
-  const tokenRef = await addDoc(collection(db, 'surveyTokens'), {
-    clientId:      clientId,
-    clientName:    client.clientName    || '',
-    email:         clientEmail,
-    counselingType:client.counselingType || '',
-    programBlock:  programBlock,
-    counselor:     client.counselor     || '',
-    expiresAt,
-    used:          false,
-    createdAt:     serverTimestamp(),
-  });
-
-  const surveyUrl = `https://counseling.housingopps.org/survey.html?token=${tokenRef.id}`;
-
-  const blockLabels = { 'buyer-ready': 'Buyer Ready', 'rent-ready': 'Rent Ready' };
-  const addonNote   = programBlock && blockLabels[programBlock]
-    ? ` + ${blockLabels[programBlock]} add-on` : ' (core only)';
-
-  // Send survey email (fire-and-forget; skip if no client email or no service URL)
-  if (clientEmail && EMAIL_SERVICE_URL) {
-    const firstName = (client.clientName || '').split(' ')[0] || 'there';
-    const htmlBody  = `<p>Dear ${firstName},</p>`
-      + `<p>Thank you for working with Housing Opportunities, Inc. As part of our commitment to continuous improvement, we'd like to hear about your experience.</p>`
-      + `<p>Please take a few minutes to complete our brief satisfaction survey:</p>`
-      + `<p><a href="${surveyUrl}" style="display:inline-block;background:#2563eb;color:#fff;padding:0.6rem 1.25rem;border-radius:6px;text-decoration:none;font-weight:600;">Complete Your Survey →</a></p>`
-      + `<p style="font-size:0.85em;color:#64748b;">This link will expire in 30 days.</p>`
-      + `<p>Thank you for your time.<br><br>Housing Opportunities, Inc.<br><a href="mailto:office@housingopps.org">office@housingopps.org</a></p>`;
-
-    fetch(EMAIL_SERVICE_URL, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({
-        to:       clientEmail,
-        cc:       'office@housingopps.org',
-        subject:  'Housing Opportunities — Your Feedback Matters',
-        htmlBody,
-      }),
-    }).catch(() => {});
-  }
-
-  // Post closure notification to Google Chat
-  if (GOOGLE_CHAT_CLOSURE_WEBHOOK) {
-    const outcome = client.closureOutcomeCategory || client.closureOutcome || '—';
-    const emailNote = clientEmail ? `Survey sent${addonNote}` : `No email on file — survey not sent`;
-    const text = `🔒 *File Closed*\n`
-      + `*Client:* ${client.clientName || '(unknown)'}\n`
-      + `*Type:* ${client.counselingType || '—'}\n`
-      + `*Counselor:* ${client.counselor || '—'}\n`
-      + `*Outcome:* ${outcome}\n`
-      + `*Survey:* ${emailNote}`;
-
-    fetch(GOOGLE_CHAT_CLOSURE_WEBHOOK, {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ text }),
-    }).catch(() => {});
+    if (!delayedClose) {
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = 'Close File';
+    }
   }
 }
 
@@ -3567,12 +3843,11 @@ function generateExportPdf() {
 
     if (c.homeArp?.qp) {
       const ha = c.homeArp;
-      const qpLabels = { QP1: 'Homeless', QP2: 'At Risk of Homelessness', QP3: 'Fleeing / Attempting to Flee', QP4: 'Other Families Requiring Services' };
       const subLabel = HOME_ARP_QPS[ha.qp]?.subTypes.find(s => s.value === ha.subType)?.label || ha.subType || '—';
       body += secHdr('HOME-ARP Qualifying Population');
       body += `<div class="two-col">
         <div>
-          ${pdfRow('Qualifying Population', v(`${ha.qp} — ${qpLabels[ha.qp] || ''}`))}
+          ${pdfRow('Qualifying Population', v(HOME_ARP_QPS[ha.qp]?.label || ha.qp))}
           ${pdfRow('Sub-Type', v(subLabel))}
         </div>
         <div>

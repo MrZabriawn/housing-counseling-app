@@ -136,7 +136,7 @@ body {
 .btn-logout:hover { background: rgba(0,0,0,0.07); color: var(--text); }
 
 /* ── Page Layout ─────────────────────────────────────────────────────────── */
-.page { padding: 1.5rem; max-width: 1400px; margin: 0 auto; }
+.page { padding: 1.5rem; }
 .page-header {
   margin-bottom: 1.5rem;
   display: flex;
@@ -209,6 +209,7 @@ body {
 /* ── Forms ───────────────────────────────────────────────────────────────── */
 .form-grid {
   display: grid;
+  max-width: 900px;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 1rem 1.25rem;
   align-items: start;

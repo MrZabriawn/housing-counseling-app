@@ -1,6 +1,6 @@
 ﻿import { db } from './firebase-config.js';
 import { requireAuth, setupNav } from './auth.js?v=2';
-import { COUNSELING_TYPES, RE_CODES, AWARD_TYPES, BILLING_TYPES, amiDisplayLabel, amiCategory, computeAmiPercent } from './data.js';
+import { COUNSELING_TYPES, RE_CODES, AWARD_TYPES, BILLING_TYPES, amiDisplayLabel, amiCategory, computeAmiPercent, toTitleCase } from './data.js';
 import {
   collection, addDoc, getDocs, getDoc, doc, query, orderBy, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -18,10 +18,7 @@ const LIVING_EXP_IDS = [
   'expNewspaper','expClubs','expOtherLiving1','expOtherLiving2','expOtherLiving3',
 ];
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 
 function numVal(id) {
   return parseFloat(document.getElementById(id)?.value || '0') || 0;

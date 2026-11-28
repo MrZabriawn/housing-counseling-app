@@ -1,6 +1,6 @@
 ﻿import { db } from './firebase-config.js';
 import { requireAuth, setupNav, isAdmin } from './auth.js?v=2';
-import { COUNSELING_TYPES, RE_CODES, MONTHS, AWARD_TYPES, getDefaultRate, amiDisplayLabel, amiCategory } from './data.js';
+import { COUNSELING_TYPES, RE_CODES, MONTHS, AWARD_TYPES, getDefaultRate, amiDisplayLabel, amiCategory, toTitleCase } from './data.js';
 
 // Inject a stored value as an option if it doesn't match any existing option
 function setSelectValue(id, val) {
@@ -159,7 +159,7 @@ function setupAutoCalc() {
     // Only auto-set rate if user hasn't edited it already
     const currentRate = parseFloat(rateField.value) || 0;
     const defaultRate = getDefaultRate(typeField.value);
-    const otherDefault = typeField.value === 'COURT' ? 48.5 : 2.0;
+    const otherDefault = typeField.value === 'COURT' ? 2.0 : 48.5;
     if (currentRate === 0 || currentRate === defaultRate || currentRate === otherDefault) {
       rateField.value = defaultRate;
     }
@@ -232,10 +232,7 @@ function setValue(id, val) {
   if (el && val != null) el.value = val;
 }
 
-function toTitleCase(str) {
-  if (!str) return str;
-  return str.toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
-}
+
 
 function renderMeta(r) {
   const fmt = (ts) => ts?.toDate ? ts.toDate().toLocaleString() : '—';
