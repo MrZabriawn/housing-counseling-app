@@ -293,7 +293,9 @@ function render() {
   renderAggregates();
 
   const filter = document.getElementById('brProgramFilter')?.value || '';
-  const rows   = filter ? _entries.filter(e => e.program === filter) : _entries;
+  const rows   = (filter ? _entries.filter(e => e.program === filter) : _entries)
+    .slice()
+    .sort((a, b) => (toMonthValue(b.billingMonth) || '').localeCompare(toMonthValue(a.billingMonth) || ''));
   const tbody  = document.getElementById('brRegisterBody');
   if (!tbody) return;
 
