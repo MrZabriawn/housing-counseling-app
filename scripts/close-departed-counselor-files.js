@@ -13,7 +13,7 @@ const admin  = require('firebase-admin');
 const path   = require('path');
 const fs     = require('fs');
 
-const DEPARTED = ['Marcia Williams', 'Taylor Balcer', 'Cathy Wise'];
+const DEPARTED = ['Marcie Williams', 'Marcia Williams', 'Taylor Balcer', 'Cathy Wise'];
 const EXECUTE  = process.argv.includes('--execute');
 
 const keyPath = process.argv.find(a => a.endsWith('.json'));

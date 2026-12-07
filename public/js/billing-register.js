@@ -27,6 +27,26 @@ function fmtMoney(n) {
   return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+function toMonthValue(s) {
+  if (!s) return '';
+  if (/^\d{4}-\d{2}$/.test(s)) return s;
+  const d = new Date(s + ' 1');
+  if (!isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function fmtBillingMonth(s) {
+  if (!s) return '—';
+  const v = toMonthValue(s);
+  if (v) {
+    const [y, m] = v.split('-');
+    return new Date(+y, +m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  }
+  return s;
+}
+
 function fmtAdj(n) {
   if (n == null || n === 0) return '';
   const abs  = Math.abs(n);
@@ -296,7 +316,7 @@ function render() {
     return `<tr data-id="${e.id}">
       <td style="padding:0.5rem 0.75rem;white-space:nowrap;">${programBadge(e.program)}</td>
       <td style="padding:0.5rem 0.75rem;white-space:nowrap;">${streamBadge(e.stream)}</td>
-      <td style="padding:0.5rem 0.75rem;white-space:nowrap;">${e.billingMonth || '—'}</td>
+      <td style="padding:0.5rem 0.75rem;white-space:nowrap;">${fmtBillingMonth(e.billingMonth)}</td>
       <td style="padding:0.5rem 0.75rem;text-align:right;white-space:nowrap;">${fmtMoney(e.amount)}</td>
       <td style="padding:0.5rem 0.75rem;">${statusPill(e.status)}</td>
       <td style="padding:0.5rem 0.75rem;text-align:right;">${e.paidAmount != null ? fmtMoney(e.paidAmount) : '—'}${adjStr}</td>
@@ -359,8 +379,8 @@ function render() {
           </div>
           <div>
             <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:0.2rem;">Billing Month</div>
-            <input type="text" class="br-edit-month" value="${e.billingMonth || ''}" placeholder="e.g. Oct 2026"
-              style="width:110px;padding:0.3rem 0.5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:0.875rem;">
+            <input type="month" class="br-edit-month" value="${toMonthValue(e.billingMonth)}"
+              style="width:140px;padding:0.3rem 0.5rem;border:1px solid var(--border);border-radius:var(--radius);font-size:0.875rem;">
           </div>
           <div>
             <div style="font-size:0.7rem;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:0.2rem;">Amount ($)</div>

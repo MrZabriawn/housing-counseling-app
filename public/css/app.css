@@ -377,6 +377,12 @@ tbody tr.clickable-row { cursor: pointer; }
 }
 .modal-box-wide { max-width: 680px; }
 
+/* ── Call type toggle (shared by outreach modal + nav modal) ─────────────── */
+.call-type-toggle { display:flex; gap:0; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; width:fit-content; margin-bottom:1rem; }
+.call-type-btn { padding:0.4rem 1rem; font-size:0.875rem; font-weight:600; cursor:pointer; background:#fff; border:none; border-right:1px solid var(--border); color:var(--text-muted); transition:background 0.12s,color 0.12s; }
+.call-type-btn:last-child { border-right:none; }
+.call-type-btn.active { background:var(--primary); color:#fff; }
+
 /* ── Settings / Weight Sliders ───────────────────────────────────────────── */
 .weight-row {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;

@@ -5,6 +5,7 @@ import {
 
 let _allCounselors    = [];
 let _allClients       = [];
+let _webhookMap       = {};
 let _selectedClientId   = null;
 let _selectedClientName = null;
 let _callType = 'client';
@@ -84,6 +85,14 @@ function injectHtml() {
           <label for="gcNotes">Notes</label>
           <textarea id="gcNotes" rows="3" placeholder="Brief summary of the call…"></textarea>
         </div>
+        <div class="form-group">
+          <label for="gcAssignTo">Assign to</label>
+          <select id="gcAssignTo"><option value="">— None —</option></select>
+        </div>
+        <div class="form-group" id="gcNotifyRow" style="display:none;align-items:center;gap:0.5rem;padding-top:1.6rem;">
+          <input type="checkbox" id="gcNotifyCheck" checked style="width:15px;height:15px;cursor:pointer;">
+          <label for="gcNotifyCheck" style="font-size:0.875rem;font-weight:500;cursor:pointer;margin:0;">Send Google Chat notification</label>
+        </div>
       </div>
       <p id="gcError" class="error-msg hidden"></p>
       <div class="form-actions">
@@ -120,6 +129,9 @@ function openModal() {
   document.getElementById('gcProspectPhone').value  = '';
   document.getElementById('gcOrgName').value        = '';
   document.getElementById('gcOrgContact').value     = '';
+  document.getElementById('gcAssignTo').value       = '';
+  document.getElementById('gcNotifyRow').style.display = 'none';
+  document.getElementById('gcNotifyCheck').checked  = true;
   setType('client');
   if (window._currentCounselor) document.getElementById('gcCounselor').value = window._currentCounselor;
   document.getElementById('globalCallModal').classList.remove('hidden');
@@ -132,17 +144,27 @@ function closeModal() {
 async function loadCounselors() {
   if (_allCounselors.length) return;
   try {
-    const snap = await getDocs(query(collection(db, 'counselors'), orderBy('name')));
-    _allCounselors = snap.docs
-      .filter(d => d.data().active !== false)
-      .map(d => d.data().name);
-    const sel = document.getElementById('gcCounselor');
-    _allCounselors.forEach(name => {
+    const snap   = await getDocs(query(collection(db, 'counselors'), orderBy('name')));
+    const active = snap.docs.filter(d => d.data().active !== false);
+    _allCounselors = active.map(d => d.data().name);
+    const sel      = document.getElementById('gcCounselor');
+    const assignSel = document.getElementById('gcAssignTo');
+    active.forEach(d => {
+      const data = d.data();
       const o = document.createElement('option');
-      o.value = name; o.textContent = name;
+      o.value = data.name; o.textContent = data.name;
       sel.appendChild(o);
+      const ao = document.createElement('option');
+      ao.value       = d.id;
+      ao.textContent = data.name;
+      ao.dataset.name = data.name;
+      assignSel.appendChild(ao);
+      if (data.chatWebhookUrl) _webhookMap[d.id] = data.chatWebhookUrl;
     });
     if (window._currentCounselor) sel.value = window._currentCounselor;
+    assignSel.addEventListener('change', () => {
+      document.getElementById('gcNotifyRow').style.display = assignSel.value ? 'flex' : 'none';
+    });
   } catch (_) {}
 }
 
@@ -233,6 +255,13 @@ async function saveCall() {
     contactName = orgName;
   }
 
+  const assignSel             = document.getElementById('gcAssignTo');
+  const assignedToCounselorId = assignSel.value || null;
+  const assignedToName        = assignedToCounselorId
+    ? (assignSel.options[assignSel.selectedIndex]?.dataset?.name || '')
+    : '';
+  const sendNotify = assignedToCounselorId && document.getElementById('gcNotifyCheck').checked;
+
   saveBtn.disabled    = true;
   saveBtn.textContent = 'Saving…';
 
@@ -248,11 +277,31 @@ async function saveCall() {
       orgContact:            orgContact || null,
       outcome,
       notes,
-      assignedToCounselorId: null,
-      assignedToName:        null,
+      assignedToCounselorId: assignedToCounselorId || null,
+      assignedToName:        assignedToName || null,
       createdAt:             serverTimestamp(),
       updatedAt:             serverTimestamp(),
     });
+
+    if (sendNotify) {
+      const webhookUrl = _webhookMap[assignedToCounselorId];
+      if (webhookUrl) {
+        const dateFmt = new Date(dateVal + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const lines = [
+          `📞 Call logged for *${assignedToName}*`,
+          `From: ${contactName}${phone ? ' · ' + phone : ''}`,
+          outcome ? `Outcome: ${outcome}` : null,
+          notes   ? notes                : null,
+          `Logged by: ${counselor} · ${dateFmt}`,
+        ].filter(Boolean).join('\n');
+        fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: lines }),
+        }).catch(() => {});
+      }
+    }
+
     closeModal();
   } catch (_) {
     errorEl.textContent = 'Error saving. Please try again.';

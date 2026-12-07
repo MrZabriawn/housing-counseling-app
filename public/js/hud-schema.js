@@ -1,6 +1,6 @@
 import { db } from './firebase-config.js';
 import {
-  collection, doc, getDoc, getDocs, addDoc, setDoc, serverTimestamp,
+  collection, collectionGroup, doc, getDoc, getDocs, addDoc, setDoc, updateDoc, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -269,3 +269,71 @@ export async function createWorkshopEntry(data) {
 
   return addDoc(collection(db, 'workshopEntries'), payload);
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// MIGRATION: closeOldCounselorClients
+// ═══════════════════════════════════════════════════════════════════════════════
+//
+// Closes all active client files whose sessions belong entirely to former
+// counselors Marcie Williams, Cathy Wise, or Taylor Balcer. If a client has
+// even one session from someone else, they are skipped.
+//
+// Run once from the browser console on admin-migrate.html:
+//   closeOldCounselorClients()          // preview only (dry run)
+//   closeOldCounselorClients(true)      // actually closes the files
+//
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const OLD_COUNSELORS = new Set(['Marcie Williams', 'Cathy Wise', 'Taylor Balcer']);
+
+async function closeOldCounselorClients(commit = false) {
+  console.log(`[closeOldCounselorClients] Starting — commit=${commit}`);
+
+  const [clientsSnap, sessionsSnap] = await Promise.all([
+    getDocs(collection(db, 'clients')),
+    getDocs(collectionGroup(db, 'sessions')),
+  ]);
+
+  // Map clientId → set of unique counselor names on non-deleted sessions
+  const counselorsByClient = new Map();
+  sessionsSnap.docs.forEach(d => {
+    const data = d.data();
+    if (data.deleted) return;
+    const clientId = d.ref.parent.parent.id;
+    if (!counselorsByClient.has(clientId)) counselorsByClient.set(clientId, new Set());
+    if (data.counselor) counselorsByClient.get(clientId).add(data.counselor);
+  });
+
+  const toClose = [];
+  clientsSnap.docs.forEach(d => {
+    const data = d.data();
+    if ((data.status || 'active') === 'closed') return;
+    if (!OLD_COUNSELORS.has(data.counselor)) return;
+    const sessionCounselors = counselorsByClient.get(d.id) || new Set();
+    const hasOther = [...sessionCounselors].some(c => !OLD_COUNSELORS.has(c));
+    if (!hasOther) toClose.push({ id: d.id, name: data.clientName, counselor: data.counselor });
+  });
+
+  console.log(`[closeOldCounselorClients] Found ${toClose.length} client(s) to close:`);
+  toClose.forEach(c => console.log(`  ${c.id}  "${c.name}"  (counselor: ${c.counselor})`));
+
+  if (!commit) {
+    console.log('[closeOldCounselorClients] DRY RUN — pass true to commit changes.');
+    return;
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  let closed = 0;
+  for (const c of toClose) {
+    await updateDoc(doc(db, 'clients', c.id), {
+      status:         'closed',
+      closureDate:    today,
+      closureOutcome: 'Legacy counselor — no accessible notes',
+    });
+    console.log(`[closeOldCounselorClients] ✓ Closed ${c.id} "${c.name}"`);
+    closed++;
+  }
+  console.log(`[closeOldCounselorClients] Done. Closed ${closed} file(s).`);
+}
+
+window.closeOldCounselorClients = closeOldCounselorClients;

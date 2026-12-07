@@ -28,6 +28,23 @@
               Safe to re-run — exits immediately if already completed.
             </td>
           </tr>
+          <tr>
+            <td><code>closeOldCounselorClients()</code></td>
+            <td>
+              <strong>Dry run:</strong> lists all active clients whose sessions belong
+              entirely to former counselors Marcie Williams, Cathy Wise, or Taylor Balcer
+              (clients with any session from another counselor are skipped).
+            </td>
+          </tr>
+          <tr>
+            <td><code>closeOldCounselorClients(true)</code></td>
+            <td>
+              <strong>Commits:</strong> closes those same files with
+              <code>status: 'closed'</code>, <code>closureDate: today</code>, and
+              <code>closureOutcome: 'Legacy counselor — no accessible notes'</code>.
+              Run the dry-run first to review before committing.
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>

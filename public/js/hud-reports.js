@@ -226,10 +226,10 @@ function buildParDetailHtml(sessions, hudEvents, clientMap) {
     <tbody>${sessRows}${talRows}</tbody></table>`;
 }
 
-function buildCmlDetailHtml(sessions, clientMap) {
+function buildCmlDetailHtml(sessions, adminEntries, clientMap) {
   const THs = _detTH(), DT = _detTD();
-  if (!sessions.length) return '<p style="padding:0.5rem 0.75rem;font-size:0.8rem;color:var(--text-muted)">No case management entries</p>';
-  const rows = [...sessions]
+  if (!sessions.length && !adminEntries.length) return '<p style="padding:0.5rem 0.75rem;font-size:0.8rem;color:var(--text-muted)">No case management entries</p>';
+  const sessRows = [...sessions]
     .sort((a, b) => (a.date||'') < (b.date||'') ? -1 : 1)
     .map(s => {
       const nm  = (clientMap[s.clientId] || {}).clientName || s.clientName || s.clientId;
@@ -241,12 +241,22 @@ function buildCmlDetailHtml(sessions, clientMap) {
         <td ${DT} style="text-align:right">${hrs}</td>
       </tr>`;
     }).join('');
+  const adminRows = [...adminEntries]
+    .sort((a, b) => (a.date||'') < (b.date||'') ? -1 : 1)
+    .map(e => {
+      const hrs = ((e.durationMinutes||0)/60).toFixed(2);
+      return `<tr style="background:var(--bg-alt,#f0f4f8)">
+        <td ${DT}>${escHtml(e.date||'—')}</td>
+        <td ${DT} colspan="2" style="font-style:italic;color:var(--text-muted)">${escHtml(e.description||'Admin CML entry')}</td>
+        <td ${DT} style="text-align:right">${hrs}</td>
+      </tr>`;
+    }).join('');
   return `<table style="width:100%;border-collapse:collapse">
     <thead><tr>
       <th ${THs}>Date</th><th ${THs}>Client</th><th ${THs}>Rx #</th>
       <th ${THs} style="text-align:right">Hrs</th>
     </tr></thead>
-    <tbody>${rows}</tbody></table>`;
+    <tbody>${sessRows}${adminRows}</tbody></table>`;
 }
 
 function buildTalDetailHtml(hudEvents) {
@@ -286,10 +296,12 @@ async function refreshStatus() {
 
     const rows = data.counselors.filter(c => c.active !== false).map(c => {
       const mySessions  = data.sessions.filter(s => s.counselor === c.name && isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0);
-      const myTM        = data.hudEvents.filter(e => e.counselorId === c.id);
+      const counselorMatch = e => e.counselorId === c.id || (!e.counselorId && e.counselorName === c.name);
+      const myTM        = data.hudEvents.filter(e => e.type === 'training_marketing' && counselorMatch(e));
+      const myCMLAdmin  = data.hudEvents.filter(e => e.type === 'admin_cml' && counselorMatch(e));
       const cmlSessions = mySessions.filter(s => s.hudType === 'case_management');
       const parEntries  = mySessions.length + myTM.length;
-      const cmlCnt      = cmlSessions.length;
+      const cmlCnt      = cmlSessions.length + myCMLAdmin.length;
       const talCnt      = myTM.length;
       const issues      = [];
       if (!c.staffNumber) issues.push('missing Staff #');
@@ -298,7 +310,7 @@ async function refreshStatus() {
 
       const cid     = escAttr(c.id);
       const parHtml = buildParDetailHtml(mySessions, myTM, data.clientMap);
-      const cmlHtml = buildCmlDetailHtml(cmlSessions, data.clientMap);
+      const cmlHtml = buildCmlDetailHtml(cmlSessions, myCMLAdmin, data.clientMap);
       const talHtml = buildTalDetailHtml(myTM);
 
       const countBtn = (n, cat) => n > 0
@@ -455,7 +467,7 @@ async function loadAllData(year, mon) {
   // hudEvents — training/marketing only (S2/S3 on PAR; counseling comes from sessions)
   const hudEvents = hudEventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() }))
-    .filter(e => e.type === 'training_marketing');
+    .filter(e => e.type === 'training_marketing' || e.type === 'admin_cml');
   const scheduledHoursMap = {};
   schedSnap.docs.forEach(d => { scheduledHoursMap[d.id] = d.data(); });
 
@@ -604,7 +616,10 @@ async function buildPAR(counselor, data) {
     });
 
   // Section 2: Training — from hudEvents (training_marketing, costType T)
-  const myTM = hudEvents.filter(e => e.counselorId === counselor.id);
+  const myTM = hudEvents.filter(e =>
+    e.type === 'training_marketing' &&
+    (e.counselorId === counselor.id || (!e.counselorId && e.counselorName === counselor.name))
+  );
   const s2Days = {};
   myTM.filter(e => e.costType === 'T').forEach(e => {
     const day = parseInt((e.date || '').split('-')[2], 10);
