@@ -20,3 +20,6 @@ export const GOOGLE_CHAT_CLOSURE_WEBHOOK = 'YOUR_CLOSURE_WEBHOOK_URL';
 
 // Survey response notification — fires when a client submits their survey.
 export const GOOGLE_CHAT_SURVEY_WEBHOOK = 'YOUR_SURVEY_WEBHOOK_URL';
+
+// PAR/CML entry notification — fires when any counselor logs a PAR or CML entry.
+export const GOOGLE_CHAT_PAR_WEBHOOK = 'YOUR_PAR_WEBHOOK_URL';

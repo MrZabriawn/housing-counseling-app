@@ -1,4 +1,5 @@
 import { db } from './firebase-config.js';
+import { GOOGLE_CHAT_PAR_WEBHOOK } from './app-config.js';
 import {
   collection, addDoc, getDocs, query, where, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -141,6 +142,25 @@ async function saveEntry() {
 
   try {
     await addDoc(collection(db, 'hudEvents'), payload);
+
+    if (GOOGLE_CHAT_PAR_WEBHOOK) {
+      const sectionLabel = section === 'CML' ? 'CML – Case Management'
+        : section === 'PAR-S1' ? 'Section 1 – Direct Service'
+        : section === 'PAR-S2' ? 'Section 2 – Training'
+        : 'Section 3 – Marketing';
+      const lines = [
+        `📋 PAR entry logged — *${sectionLabel}*`,
+        `Counselor: ${_profile?.name || '(unknown)'}`,
+        `Date: ${dateVal}  ·  Row: ${row}  ·  Hours: ${hours}`,
+        desc ? `Notes: ${desc}` : null,
+      ].filter(Boolean).join('\n');
+      fetch(GOOGLE_CHAT_PAR_WEBHOOK, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: lines }),
+      }).catch(() => {});
+    }
+
     closeModal();
   } catch (_) {
     errorEl.textContent = 'Error saving entry. Please try again.';
