@@ -329,3 +329,33 @@ exports.qrewStatusUpdate = onRequest(
     }
   }
 );
+
+// ── Survey email open tracking pixel ──────────────────────────────────────────
+// GET /api/track-open?token=TOKEN_ID
+// Stamps emailOpenedAt on the surveyToken doc, returns a 1×1 transparent GIF.
+// Many email clients block remote images; this fires when images are displayed.
+
+const TRANSPARENT_GIF = Buffer.from(
+  'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64'
+);
+
+exports.trackEmailOpen = onRequest(
+  { cors: false, invoker: 'public' },
+  async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Content-Type', 'image/gif');
+
+    const tokenId = (req.query.token || '').trim();
+    if (tokenId) {
+      try {
+        const ref = db.collection('surveyTokens').doc(tokenId);
+        const snap = await ref.get();
+        if (snap.exists && !snap.data().emailOpenedAt) {
+          await ref.update({ emailOpenedAt: admin.firestore.FieldValue.serverTimestamp() });
+        }
+      } catch (_) { /* silent — pixel still returns */ }
+    }
+
+    res.send(TRANSPARENT_GIF);
+  }
+);

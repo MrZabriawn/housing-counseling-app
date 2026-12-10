@@ -16,7 +16,8 @@
     ],
     "rewrites": [
       { "source": "/api/public-stats",        "function": "publicStats" },
-      { "source": "/api/qrew-status-update", "function": "qrewStatusUpdate" }
+      { "source": "/api/qrew-status-update", "function": "qrewStatusUpdate" },
+      { "source": "/api/track-open",         "function": "trackEmailOpen" }
     ]
   },
   "firestore": {

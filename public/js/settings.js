@@ -79,6 +79,11 @@ requireAuth(async (user, profile) => {
   document.getElementById('scanUnlinkedBtn').addEventListener('click', scanUnlinkedListRecords);
   document.getElementById('applyAutoLinkBtn').addEventListener('click', applyAutoLinks);
 
+  // Survey email template
+  await loadSurveyTemplate();
+  document.getElementById('saveSurveyTplBtn').addEventListener('click', saveSurveyTemplate);
+  document.getElementById('resetSurveyTplBtn').addEventListener('click', resetSurveyTemplate);
+
   // Demo passcode
   document.getElementById('saveDemoPasscodeBtn').addEventListener('click', saveDemoPasscode);
   document.getElementById('migrateCounselingTypeBtn').addEventListener('click', migrateCounselingTypes);
@@ -2541,4 +2546,61 @@ function renderDeletedSessions(sessions) {
       }
     });
   });
+}
+
+// ── Survey Email Template ─────────────────────────────────────────────────────
+
+async function loadSurveyTemplate() {
+  try {
+    const snap = await getDoc(doc(db, 'config', 'surveyEmailTemplate'));
+    if (snap.exists()) {
+      const data = snap.data();
+      document.getElementById('surveyTplSubject').value = data.subject || '';
+      document.getElementById('surveyTplBody').value    = data.htmlBody || '';
+    }
+  } catch (_) {}
+}
+
+async function saveSurveyTemplate() {
+  const btn  = document.getElementById('saveSurveyTplBtn');
+  const msg  = document.getElementById('surveyTplMsg');
+  const subject  = document.getElementById('surveyTplSubject').value.trim();
+  const htmlBody = document.getElementById('surveyTplBody').value.trim();
+
+  btn.disabled = true;
+  msg.className = 'hidden';
+  try {
+    await setDoc(doc(db, 'config', 'surveyEmailTemplate'), { subject, htmlBody }, { merge: true });
+    msg.textContent = 'Template saved.';
+    msg.style.color = 'var(--success, #15803d)';
+    msg.className = '';
+  } catch (err) {
+    msg.textContent = 'Save failed: ' + err.message;
+    msg.style.color = 'var(--danger)';
+    msg.className = '';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function resetSurveyTemplate() {
+  if (!confirm('Clear the custom template and revert to the default wording?')) return;
+  const btn = document.getElementById('resetSurveyTplBtn');
+  const msg = document.getElementById('surveyTplMsg');
+  btn.disabled = true;
+  msg.className = 'hidden';
+  try {
+    await setDoc(doc(db, 'config', 'surveyEmailTemplate'), { subject: '', htmlBody: '' }, { merge: true });
+    document.getElementById('surveyTplSubject').value = '';
+    document.getElementById('surveyTplBody').value    = '';
+    msg.textContent = 'Reset to default.';
+    msg.style.color = 'var(--success, #15803d)';
+    msg.className = '';
+  } catch (err) {
+    msg.textContent = 'Reset failed: ' + err.message;
+    msg.style.color = 'var(--danger)';
+    msg.className = '';
+  } finally {
+    btn.disabled = false;
+  }
 }

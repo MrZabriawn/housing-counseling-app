@@ -43,6 +43,9 @@ export async function initCloseoutSurveys() {
     ]);
 
     const responses = responsesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    // Build token lookup by tokenId (doc id) and by clientId for open tracking
+    const tokenById = {};
+    tokensSnap.docs.forEach(d => { tokenById[d.id] = d.data(); });
     const sent  = tokensSnap.size;
     const count = responses.length;
     const responseRate = sent > 0 ? Math.round(count / sent * 100) : 0;
@@ -109,15 +112,21 @@ export async function initCloseoutSurveys() {
 
     // Individual responses
     const responseRows = responses.map(r => {
-      const prog     = r.programBlock ? (BLOCK_LABELS[r.programBlock] || r.programBlock) : '—';
-      const comments = r.responses?.additionalComments || '';
-      const preview  = comments.length > 60 ? comments.slice(0, 60) + '…' : comments;
+      const prog        = r.programBlock ? (BLOCK_LABELS[r.programBlock] || r.programBlock) : '—';
+      const comments    = r.responses?.additionalComments || '';
+      const preview     = comments.length > 60 ? comments.slice(0, 60) + '…' : comments;
+      const token       = tokenById[r.tokenId];
+      const openedAt    = token?.emailOpenedAt;
+      const openedBadge = openedAt
+        ? `<span style="display:inline-block;padding:0.1em 0.55em;border-radius:999px;font-size:0.72rem;font-weight:700;background:#dcfce7;color:#15803d;">Opened</span>`
+        : `<span style="display:inline-block;padding:0.1em 0.55em;border-radius:999px;font-size:0.72rem;font-weight:700;background:#f1f5f9;color:#64748b;">Not opened</span>`;
       return `<tr>
         <td style="white-space:nowrap;">${fmtDate(r.submittedAt)}</td>
         <td><a href="client.html?id=${escHtml(r.clientId)}" style="color:var(--primary);text-decoration:none;">${escHtml(r.clientName || '—')}</a></td>
         <td>${escHtml(r.counselor || '—')}</td>
         <td>${escHtml(r.counselingType || '—')}</td>
         <td>${escHtml(prog)}</td>
+        <td>${openedBadge}</td>
         <td>${ratingBadge(r.responses?.overallRating)}</td>
         <td>${escHtml(r.responses?.wouldRecommend || '—')}</td>
         <td>${escHtml(r.responses?.housingSituationChange || '—')}</td>
@@ -144,7 +153,7 @@ export async function initCloseoutSurveys() {
           <table class="status-table">
             <thead><tr>
               <th>Date</th><th>Client</th><th>Counselor</th><th>Type</th><th>Program</th>
-              <th>Rating</th><th>Recommend</th><th>Housing</th><th>Comments</th>
+              <th>Email</th><th>Rating</th><th>Recommend</th><th>Housing</th><th>Comments</th>
             </tr></thead>
             <tbody>${responseRows}</tbody>
           </table>

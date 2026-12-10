@@ -110,6 +110,28 @@
       </div>
     </div>
 
+    <!-- Survey Email Template -->
+    <div class="card" style="max-width:760px;margin-top:1.25rem;">
+      <div class="card-title">Survey Email Template</div>
+      <p style="color:var(--text-muted);font-size:0.8125rem;margin-bottom:1rem;">
+        Customize the email sent to clients when their file is closed. Leave blank to use the default wording.<br>
+        Available placeholders: <code>{firstName}</code>, <code>{surveyUrl}</code>, <code>{pixelUrl}</code> (tracking pixel — keep this in the body to know when emails are opened).
+      </p>
+      <div class="form-row" style="margin-bottom:0.75rem;">
+        <label class="form-label" for="surveyTplSubject">Subject</label>
+        <input type="text" id="surveyTplSubject" class="form-input" placeholder="Leave blank to use default subject">
+      </div>
+      <div class="form-row" style="margin-bottom:0.75rem;">
+        <label class="form-label" for="surveyTplBody">Email Body (HTML)</label>
+        <textarea id="surveyTplBody" class="form-input" rows="10" style="font-family:monospace;font-size:0.8rem;" placeholder="Leave blank to use default body"></textarea>
+      </div>
+      <div class="form-actions">
+        <button id="saveSurveyTplBtn" class="btn btn-primary">Save Template</button>
+        <button id="resetSurveyTplBtn" class="btn btn-secondary">Reset to Default</button>
+      </div>
+      <p id="surveyTplMsg" class="hidden" style="font-size:0.8125rem;margin-top:0.5rem;"></p>
+    </div>
+
     <!-- Call Notifications (Google Chat) -->
     <div class="card" style="max-width:760px;margin-top:1.25rem;">
       <div class="card-title">Call Notifications — Google Chat</div>
