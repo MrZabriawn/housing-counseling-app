@@ -47,6 +47,8 @@ export async function initCloseoutSurveys() {
     const tokenById = {};
     tokensSnap.docs.forEach(d => { tokenById[d.id] = d.data(); });
     const sent  = tokensSnap.size;
+    const opened = tokensSnap.docs.filter(d => d.data().emailOpenedAt).length;
+    const openRate = sent > 0 ? Math.round(opened / sent * 100) : 0;
     const count = responses.length;
     const responseRate = sent > 0 ? Math.round(count / sent * 100) : 0;
 
@@ -61,6 +63,11 @@ export async function initCloseoutSurveys() {
         <div class="stat-card">
           <div class="stat-label">Surveys Sent</div>
           <div class="stat-value">${sent}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">Emails Opened</div>
+          <div class="stat-value">${opened}</div>
+          <div style="font-size:0.78rem;color:var(--text-muted);">${openRate}% open rate</div>
         </div>
         <div class="stat-card">
           <div class="stat-label">Responses Received</div>
