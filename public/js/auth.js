@@ -2,8 +2,9 @@ import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { isDemoMode } from './demo-mode.js';
-import { initLogCallModal } from './log-call-modal.js';
-import { initLogParModal }  from './log-par-modal.js';
+import { initLogCallModal }      from './log-call-modal.js';
+import { initLogParModal }       from './log-par-modal.js';
+import { initLogParBatchModal }  from './log-par-batch-modal.js';
 
 export function requireAuth(callback) {
   if (isDemoMode()) {
@@ -130,6 +131,7 @@ export function setupNav(profile, activePage) {
         </div>
 
         <button id="navLogParBtn" style="display:inline-flex;align-items:center;background:var(--surface,#f8f9fb);color:var(--text,#1a1a2e);border:1px solid var(--border,#dde1e9);padding:0.32rem 0.75rem;border-radius:var(--radius,6px);font-size:0.78rem;font-weight:600;cursor:pointer;white-space:nowrap;margin-left:0.25rem;line-height:1.4;">+ Log PAR</button>
+        <button id="navLogParBatchBtn" style="display:inline-flex;align-items:center;background:var(--surface,#f8f9fb);color:var(--text,#1a1a2e);border:1px solid var(--border,#dde1e9);padding:0.32rem 0.75rem;border-radius:var(--radius,6px);font-size:0.78rem;font-weight:600;cursor:pointer;white-space:nowrap;margin-left:0.25rem;line-height:1.4;">+ Batch PAR</button>
         <button id="navLogCallBtn" style="display:inline-flex;align-items:center;background:var(--primary,#2563eb);color:#fff;padding:0.32rem 0.75rem;border-radius:var(--radius,6px);font-size:0.78rem;font-weight:600;border:none;cursor:pointer;white-space:nowrap;margin-left:0.25rem;line-height:1.4;">+ Log Call</button>
 
       </div>
@@ -140,8 +142,9 @@ export function setupNav(profile, activePage) {
       <button id="navToggle" class="nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false">&#9776;</button>`;
   }
 
-  // Wire up global Log PAR and Log Call modals
+  // Wire up global Log PAR, Batch PAR, and Log Call modals
   initLogParModal(profile);
+  initLogParBatchModal(profile);
   initLogCallModal();
 
   // Mobile hamburger: toggle the collapsed nav menu, and close it on link tap
