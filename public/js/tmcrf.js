@@ -13,11 +13,14 @@ export function initTmcrf() {
   const preview    = document.getElementById('tmcrfPreview');
   const genBtn     = document.getElementById('tmcrfGenerateBtn');
 
+  console.log('[TMCRF] init — fileInput found:', !!fileInput, '| genBtn found:', !!genBtn);
+
   let _records = [];
   let _fees    = [];
   let _month   = '';
 
   fileInput.addEventListener('change', async () => {
+    console.log('[TMCRF] change event fired, files:', fileInput.files.length);
     const file = fileInput.files[0];
     if (!file) return;
     fileLabel.textContent = file.name;
