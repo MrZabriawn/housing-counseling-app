@@ -417,8 +417,10 @@
       // Show and init reports section for EDs
       if (profile.role === 'executive_director') {
         document.getElementById('panel-reports').style.display = '';
-        await initHudReports(user, profile);
+        // TMCRF parses the PDF client-side — wire it first so a HUD Reports
+        // load failure can't leave the CoreLogic upload dead.
         initTmcrf();
+        await initHudReports(user, profile);
       }
     });
   </script>

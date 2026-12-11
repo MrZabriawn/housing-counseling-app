@@ -116,9 +116,12 @@ function parseRecords(lines) {
     // OPTIONAL — email-placed orders have a timestamp but no Rx#, and those
     // rows must still be captured (otherwise a whole section is silently
     // dropped and the invoice total comes up short).
-    const hasTimestamp = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(line);
-    const rxMatch = line.match(/(\d{7})\s+\d{4}-\d{2}-\d{2}T/)
-                 || line.match(/\d{4}-\d{2}-\d{2}T.+?(\d{7})\s*$/);
+    // Credco shuffles the notes tokens (timestamp, "301" ind code, user ID,
+    // Rx#) into any order, so strip the timestamp and take the standalone
+    // 7-digit number wherever it sits.
+    const TS = /\d{4}-\d{2}-\d{2}T[\d:.]+(?:[+-]\d{2}:\d{2}|Z)?/;
+    const hasTimestamp = TS.test(line);
+    const rxMatch = hasTimestamp ? line.replace(TS, ' ').match(/(?:^|\s)(\d{7})(?=\s|$)/) : null;
     const rx = rxMatch ? rxMatch[1] : '';
 
     if (hasTimestamp && pending.name && pending.date && pending.charge !== null) {
