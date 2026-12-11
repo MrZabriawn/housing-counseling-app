@@ -194,7 +194,8 @@ async function renderPhfaReconcile(phfaByCounselor, statusEl) {
     // Count all NOFA sessions per counselor (these are what should appear in PHFA)
     const appByCounselor = {};
     data.sessions
-      .filter(s => isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0)
+      .filter(s => isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0
+        && s.billingType !== 'Court' && s.counselingType !== 'COURT')
       .forEach(s => {
         const name = s.counselor || '';
         if (!name) return;
@@ -335,6 +336,7 @@ async function notifyAllCounselors() {
       );
       const appForThis = data.sessions.filter(s =>
         s.counselor === name && isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0
+        && s.billingType !== 'Court' && s.counselingType !== 'COURT'
       );
 
       // Match sessions 1:1 by date + client last name
