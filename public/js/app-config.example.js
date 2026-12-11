@@ -23,3 +23,6 @@ export const GOOGLE_CHAT_SURVEY_WEBHOOK = 'YOUR_SURVEY_WEBHOOK_URL';
 
 // PAR/CML entry notification — fires when any counselor logs a PAR or CML entry.
 export const GOOGLE_CHAT_PAR_WEBHOOK = 'YOUR_PAR_WEBHOOK_URL';
+
+// Call assignment fallback — used when the assigned counselor has no personal webhook configured.
+export const GOOGLE_CHAT_CALL_FALLBACK_WEBHOOK = 'YOUR_CALL_FALLBACK_WEBHOOK_URL';

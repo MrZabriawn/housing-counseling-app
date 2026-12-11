@@ -1,4 +1,5 @@
 import { db } from './firebase-config.js';
+import { GOOGLE_CHAT_CALL_FALLBACK_WEBHOOK } from './app-config.js';
 import {
   collection, addDoc, getDocs, query, orderBy, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -284,7 +285,7 @@ async function saveCall() {
     });
 
     if (sendNotify) {
-      const webhookUrl = _webhookMap[assignedToCounselorId];
+      const webhookUrl = _webhookMap[assignedToCounselorId] || GOOGLE_CHAT_CALL_FALLBACK_WEBHOOK;
       if (webhookUrl) {
         const dateFmt = new Date(dateVal + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
         const lines = [
