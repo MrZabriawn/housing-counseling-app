@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "description": "Housing Counseling Management App — Housing Opportunities Inc. CD255505",
   "scripts": {
-    "migrate": "node scripts/migrate.js"
+    "migrate": "node scripts/migrate.js",
+    "deploy": "node scripts/deploy.js",
+    "deploy:hosting": "node scripts/deploy.js --only hosting",
+    "deploy:functions": "node scripts/deploy.js --only functions"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.39.0",
