@@ -35,13 +35,23 @@ async function loadWb(templateName) {
   );
   toRemove.forEach(f => jz.remove(f));
 
-  // Remove drawing <Relationship> entries from worksheet .rels files
+  // Remove drawing references from worksheet XML (<drawing r:id="..."/>)
+  // AND their Relationship entries so ExcelJS never tries to look them up.
+  const wsPaths = Object.keys(jz.files).filter(f =>
+    /xl\/worksheets\/sheet\d+\.xml$/.test(f)
+  );
+  for (const wp of wsPaths) {
+    let txt = await jz.files[wp].async('string');
+    txt = txt.replace(/<drawing\s[^>]*\/>/gi, '');
+    jz.file(wp, txt);
+  }
+
   const relPaths = Object.keys(jz.files).filter(f =>
     /xl\/worksheets\/_rels\/.+\.rels$/.test(f)
   );
   for (const rp of relPaths) {
     let txt = await jz.files[rp].async('string');
-    txt = txt.replace(/<Relationship[^>]*\/drawing[^>]*\/>/gi, '');
+    txt = txt.replace(/<Relationship[^>]*relationships\/drawing[^>]*\/>/gi, '');
     jz.file(rp, txt);
   }
 
