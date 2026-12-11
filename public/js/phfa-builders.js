@@ -23,8 +23,39 @@ async function fetchBuf(url) {
 
 async function loadWb(templateName) {
   const buf = await fetchBuf(TEMPLATE_BASE + templateName);
-  const wb  = new window.ExcelJS.Workbook();
-  await wb.xlsx.load(buf);
+
+  // ExcelJS 4.x throws "Cannot read properties of undefined (reading 'anchors')"
+  // when the xlsx zip contains drawing XML in certain formats.  Since we always
+  // re-add logos via addLogo() after loading, it's safe to strip drawings/media
+  // from the zip first so ExcelJS never sees them.
+  const jz = await window.JSZip.loadAsync(buf.slice());
+
+  const toRemove = Object.keys(jz.files).filter(f =>
+    f.startsWith('xl/drawings/') || f.startsWith('xl/media/')
+  );
+  toRemove.forEach(f => jz.remove(f));
+
+  // Remove drawing <Relationship> entries from worksheet .rels files
+  const relPaths = Object.keys(jz.files).filter(f =>
+    /xl\/worksheets\/_rels\/.+\.rels$/.test(f)
+  );
+  for (const rp of relPaths) {
+    let txt = await jz.files[rp].async('string');
+    txt = txt.replace(/<Relationship[^>]*\/drawing[^>]*\/>/gi, '');
+    jz.file(rp, txt);
+  }
+
+  // Remove drawing/image <Override> entries from [Content_Types].xml
+  const ctFile = jz.files['[Content_Types].xml'];
+  if (ctFile) {
+    let ct = await ctFile.async('string');
+    ct = ct.replace(/<Override[^>]*\/(drawings|media)[^>]*\/>/gi, '');
+    jz.file('[Content_Types].xml', ct);
+  }
+
+  const cleanBuf = await jz.generateAsync({ type: 'arraybuffer' });
+  const wb = new window.ExcelJS.Workbook();
+  await wb.xlsx.load(cleanBuf);
   return wb;
 }
 
