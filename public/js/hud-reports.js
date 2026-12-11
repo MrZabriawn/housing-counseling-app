@@ -196,7 +196,7 @@ async function scanMissingRx() {
 function _detTH() { return 'style="padding:0.3rem 0.65rem;font-size:0.7rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);border-bottom:2px solid var(--border);text-align:left;"'; }
 function _detTD() { return 'style="padding:0.3rem 0.65rem;border-bottom:1px solid var(--border);font-size:0.8rem;"'; }
 
-function buildParDetailHtml(sessions, hudEvents, clientMap) {
+function buildParDetailHtml(sessions, hudEvents, s1Direct, clientMap) {
   const THs = _detTH(), DT = _detTD();
   const sessRows = [...sessions]
     .sort((a, b) => (a.date||'') < (b.date||'') ? -1 : 1)
@@ -213,6 +213,17 @@ function buildParDetailHtml(sessions, hudEvents, clientMap) {
         <td ${DT} style="text-align:right">${hrs}</td>
       </tr>`;
     }).join('');
+  const s1Rows = [...(s1Direct||[])]
+    .sort((a, b) => (a.date||'') < (b.date||'') ? -1 : 1)
+    .map(e => {
+      const hrs = ((e.durationMinutes||0)/60).toFixed(2);
+      return `<tr style="background:color-mix(in srgb,var(--bg,#fff) 88%,var(--border,#ddd))">
+        <td ${DT}>${escHtml(e.date||'')}</td>
+        <td ${DT} colspan="2">${escHtml(e.description || e.parRow || 'S1 Direct')}</td>
+        <td ${DT}>${escHtml(e.parRow||'S1')}</td>
+        <td ${DT} style="text-align:right">${hrs}</td>
+      </tr>`;
+    }).join('');
   const talRows = [...hudEvents]
     .sort((a, b) => (a.date||'') < (b.date||'') ? -1 : 1)
     .map(e => {
@@ -225,13 +236,13 @@ function buildParDetailHtml(sessions, hudEvents, clientMap) {
         <td ${DT} style="text-align:right">${hrs}</td>
       </tr>`;
     }).join('');
-  if (!sessRows && !talRows) return '<p style="padding:0.5rem 0.75rem;font-size:0.8rem;color:var(--text-muted)">No entries</p>';
+  if (!sessRows && !s1Rows && !talRows) return '<p style="padding:0.5rem 0.75rem;font-size:0.8rem;color:var(--text-muted)">No entries</p>';
   return `<table style="width:100%;border-collapse:collapse">
     <thead><tr>
       <th ${THs}>Date</th><th ${THs}>Client / Activity</th><th ${THs}>Rx #</th>
       <th ${THs}>Type</th><th ${THs} style="text-align:right">Hrs</th>
     </tr></thead>
-    <tbody>${sessRows}${talRows}</tbody></table>`;
+    <tbody>${sessRows}${s1Rows}${talRows}</tbody></table>`;
 }
 
 function buildCmlDetailHtml(sessions, adminEntries, clientMap) {
@@ -307,8 +318,9 @@ async function refreshStatus() {
       const counselorMatch = e => e.counselorId === c.id || (!e.counselorId && e.counselorName === c.name);
       const myTM        = data.hudEvents.filter(e => e.type === 'training_marketing' && counselorMatch(e));
       const myCMLAdmin  = data.hudEvents.filter(e => e.type === 'admin_cml' && counselorMatch(e));
+      const myS1Direct  = data.hudEvents.filter(e => e.type === 'admin_direct'  && counselorMatch(e));
       const cmlSessions = mySessions.filter(s => s.hudType === 'case_management');
-      const parEntries  = mySessions.length + myTM.length;
+      const parEntries  = mySessions.length + myTM.length + myS1Direct.length;
       const cmlCnt      = cmlSessions.length + myCMLAdmin.length;
       const talCnt      = myTM.length;
       const issues      = [];
@@ -317,7 +329,7 @@ async function refreshStatus() {
       if (!c.baseSalary)  issues.push('missing Base Salary');
 
       const cid     = escAttr(c.id);
-      const parHtml = buildParDetailHtml(mySessions, myTM, data.clientMap);
+      const parHtml = buildParDetailHtml(mySessions, myTM, myS1Direct, data.clientMap);
       const cmlHtml = buildCmlDetailHtml(cmlSessions, myCMLAdmin, data.clientMap);
       const talHtml = buildTalDetailHtml(myTM);
 
