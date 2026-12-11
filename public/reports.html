@@ -482,7 +482,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0.75rem;margin-bottom:1.25rem;">
         <div>
           <h3 style="font-size:0.8rem;font-weight:700;text-transform:uppercase;letter-spacing:0.07em;color:var(--text-muted);margin:0 0 0.25rem;">HUD Submission Reports</h3>
-          <p style="font-size:0.8125rem;color:var(--text-muted);margin:0;">Generate monthly HUD files. Executive Director only. <a href="hud.html" style="color:var(--primary);font-size:0.8125rem;">→ My HUD Time</a></p>
+          <p style="font-size:0.8125rem;color:var(--text-muted);margin:0;">Generate monthly HUD files. Executive Director only.</p>
         </div>
         <div style="display:flex;align-items:center;gap:0.75rem;">
           <div class="form-group" style="margin:0;">
@@ -548,10 +548,11 @@
         <div class="report-section">
           <div class="report-section-title">Credit Report Reimbursement (TMCRF)</div>
           <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:0.6rem;">
-            <label class="btn btn-secondary btn-sm" for="tmcrfFileInput" style="cursor:pointer;white-space:nowrap;">
-              Upload CoreLogic Bill (PDF)
-            </label>
-            <input type="file" id="tmcrfFileInput" accept=".pdf" class="hidden">
+            <div style="position:relative;display:inline-block;">
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Upload CoreLogic Bill (PDF)</button>
+              <input type="file" id="tmcrfFileInput" accept=".pdf"
+                style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0;">
+            </div>
             <span id="tmcrfFileName" style="font-size:0.875rem;color:var(--text-muted);">No file selected</span>
           </div>
           <p id="tmcrfError" class="error-msg hidden"></p>
@@ -762,6 +763,7 @@
     import { initNoContactReport } from './js/no-contact-report.js';
     import { initHemapLog } from './js/hemap-reports.js';
     import { initHudReports }     from './js/hud-reports.js';
+    import { initTmcrf }          from './js/tmcrf.js?v=2';
     import { initCloseoutSurveys } from './js/closeout-surveys.js';
 
     function switchReportsTab(tabId) {
@@ -801,9 +803,13 @@
 
       // HUD reports tab — lazy init on first activation
       let _hudLoaded = false;
-      document.querySelector('.reports-tab[data-tab="tab-hud"]')?.addEventListener('click', async () => {
-        if (!_hudLoaded) { _hudLoaded = true; await initHudReports(user, profile); }
-      });
+      const initHud = async () => {
+        if (_hudLoaded) return;
+        _hudLoaded = true;
+        initTmcrf();
+        await initHudReports(user, profile);
+      };
+      document.querySelector('.reports-tab[data-tab="tab-hud"]')?.addEventListener('click', initHud);
 
       // Closeouts tab — lazy init on first activation
       let _closeoutsLoaded = false;
@@ -812,7 +818,7 @@
       });
 
       // Deep-link: also trigger init for tabs that need it
-      if (tabParam === 'hud')       { if (!_hudLoaded)       { _hudLoaded = true;       await initHudReports(user, profile); } }
+      if (tabParam === 'hud')       { await initHud(); }
       if (tabParam === 'closeouts') { if (!_closeoutsLoaded) { _closeoutsLoaded = true; await initCloseoutSurveys(); } }
       if (tabParam === 'court')     { if (!_courtLoaded)     { _courtLoaded = true;     initCourtReport(); } }
       if (tabParam === 'nocontact') document.getElementById('loadNoContactBtn')?.click();

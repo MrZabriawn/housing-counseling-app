@@ -14,6 +14,9 @@
       "**/node_modules/**",
       "scripts/**"
     ],
+    "redirects": [
+      { "source": "/hud.html", "destination": "/reports.html?tab=hud", "type": 301 }
+    ],
     "rewrites": [
       { "source": "/api/public-stats",        "function": "publicStats" },
       { "source": "/api/qrew-status-update", "function": "qrewStatusUpdate" },
