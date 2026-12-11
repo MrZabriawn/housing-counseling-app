@@ -1244,11 +1244,6 @@ function openEditSession(sessionId) {
   populateRxDropdown(session.rxNumber || '', session.rxGuarantor || '');
   document.getElementById('sHudType').value      = session.hudType   || 'counseling';
   document.getElementById('sHours').value          = session.hours          || '';
-  document.getElementById('sDollarsAwarded').value = session.dollarsAwarded > 0 ? session.dollarsAwarded : '';
-  document.getElementById('sAwardType').value      = session.awardType      || '';
-  document.getElementById('sDollarsFor').value     = session.dollarsFor     || '';
-  document.getElementById('sCaseStatus').value   = session.caseStatus  || '';
-  document.getElementById('sOutcome').value      = session.outcome     || '';
   document.getElementById('sNotes').value        = session.notes       || '';
   const ctRadio = document.querySelector(`input[name="sContactType"][value="${session.contactType || ''}"]`);
   document.querySelectorAll('input[name="sContactType"]').forEach(r => r.checked = false);
@@ -1260,8 +1255,7 @@ function openEditSession(sessionId) {
 }
 
 function clearSessionModal() {
-  ['sCounselingType','sDate','sCounselor','sHours',
-   'sDollarsAwarded','sAwardType','sDollarsFor','sCaseStatus','sOutcome','sNotes'].forEach(id => {
+  ['sCounselingType','sDate','sCounselor','sHours','sNotes'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
@@ -1347,12 +1341,7 @@ function readSessionForm() {
     rxGuarantor,   // guarantor is session-level (per individual session)
     hudType:    document.getElementById('sHudType').value,
     contactType: contactTypeEl?.value || '',
-    hours:          parseFloat(document.getElementById('sHours').value) || 0,
-    dollarsAwarded: parseFloat(document.getElementById('sDollarsAwarded').value) || 0,
-    awardType:      document.getElementById('sAwardType').value,
-    dollarsFor:     document.getElementById('sDollarsFor').value.trim(),
-    caseStatus: document.getElementById('sCaseStatus').value.trim(),
-    outcome:    document.getElementById('sOutcome').value.trim(),
+    hours:      parseFloat(document.getElementById('sHours').value) || 0,
     notes:      document.getElementById('sNotes').value.trim(),
     updatedAt:  serverTimestamp(),
   };

@@ -2,7 +2,7 @@ import { db, storage, auth } from './firebase-config.js';
 import { getTmcrfData } from './tmcrf.js?v=2';
 import {
   buildPHFAPAR, buildPHFACML, buildPHFACAL, buildPHFATAL, buildPHFAINV, phfaDateStr,
-} from './phfa-builders.js?v=2';
+} from './phfa-builders.js?v=4';
 import {
   collection, collectionGroup, addDoc, getDocs, deleteDoc, doc, query, where, orderBy, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -61,6 +61,34 @@ let _dataCache  = null;
 let _cacheKey   = '';
 let _profile    = null;
 
+// PHFA session report (uploaded for reconciliation + zip inclusion)
+let _phfaReportBuf       = null;
+let _phfaReportName      = '';
+let _phfaByCounselor     = null; // { counselorName: { total, faceToFace } }
+let _phfaRows            = null; // raw data rows for session-level matching
+
+// Fixed column indices in the PHFA export format (verified against actual exports)
+const PHFA_COL_COUNSELOR  = 16;
+const PHFA_COL_DATE       = 18;
+const PHFA_COL_FIRST_NAME = 26;
+const PHFA_COL_LAST_NAME  = 34;
+const PHFA_COL_TYPE       = 57;
+
+const FIRST_NAME_ALIASES = {
+  'dan': 'daniel', 'bill': 'william', 'will': 'william',
+  'bob': 'robert',  'rob': 'robert',  'mike': 'michael',
+  'jim': 'james',   'tom': 'thomas',  'liz': 'elizabeth',
+  'beth': 'elizabeth', 'kate': 'katherine', 'kathy': 'katherine',
+};
+
+function normalizeCounselorName(name) {
+  const parts = String(name || '').trim().split(/\s+/);
+  if (!parts.length || !parts[0]) return String(name || '').trim();
+  const canon = FIRST_NAME_ALIASES[parts[0].toLowerCase()] || parts[0].toLowerCase();
+  const first = canon.charAt(0).toUpperCase() + canon.slice(1);
+  return parts.length > 1 ? `${first} ${parts.slice(1).join(' ')}` : first;
+}
+
 // ── Entry point ───────────────────────────────────────────────────────────────
 export async function initHudReports(user, profile) {
   _profile = profile || null;
@@ -86,38 +114,301 @@ export async function initHudReports(user, profile) {
   document.getElementById('genInvBtn').addEventListener('click',     () => runExport(genINV));
   document.getElementById('genAllBtn').addEventListener('click',     () => runExport(genAll));
 
-  document.getElementById('importSessionsBtn').addEventListener('click', runImport);
-  document.getElementById('scanMissingRxBtn').addEventListener('click', scanMissingRx);
+  // PHFA session report upload for reconciliation
+  document.getElementById('phfaReportInput').addEventListener('change', handlePhfaReportUpload);
 
   // Past submissions history
-  const hudBackfillEl = document.getElementById('hudBackfillZip');
-  if (hudBackfillEl) hudBackfillEl.addEventListener('change', handleHudBackfill);
-  const hudSaveBtnEl = document.getElementById('hudBackfillSaveBtn');
-  if (hudSaveBtnEl) hudSaveBtnEl.addEventListener('click', saveHudBackfill);
-  const hudHistEl = document.getElementById('hudHistory');
-  if (hudHistEl) {
-    hudHistEl.addEventListener('click', e => {
-      const btn = e.target.closest('[data-hud-del-doc]');
-      if (btn) deleteHudReport(btn.dataset.hudDelDoc, btn.dataset.hudDelUrl);
-    });
-  }
+  document.getElementById('hudBackfillZip').addEventListener('change', handleHudBackfill);
+  document.getElementById('hudBackfillSaveBtn').addEventListener('click', saveHudBackfill);
+  document.getElementById('hudHistory').addEventListener('click', e => {
+    const btn = e.target.closest('[data-hud-del-doc]');
+    if (btn) deleteHudReport(btn.dataset.hudDelDoc, btn.dataset.hudDelUrl);
+  });
   await loadHudHistory();
 
-  // Populate counselor filter for missing-Rx scanner
-  try {
-    const cSnap = await getDocs(query(collection(db, 'counselors'), orderBy('name')));
-    const sel   = document.getElementById('missingRxCounselor');
-    cSnap.docs
-      .map(d => d.data())
-      .filter(c => c.active !== false && c.isCounselor !== false)
-      .forEach(c => {
-        const o = document.createElement('option');
-        o.value = o.textContent = c.name;
-        sel.appendChild(o);
-      });
-  } catch (_) {}
-
   await refreshStatus();
+}
+
+// ── PHFA Session Report reconciliation ───────────────────────────────────────
+
+async function handlePhfaReportUpload(e) {
+  const file     = e.target.files[0];
+  const nameEl   = document.getElementById('phfaReportFileName');
+  const statusEl = document.getElementById('phfaReconcileStatus');
+
+  if (!file) return;
+  nameEl.textContent   = file.name;
+  statusEl.innerHTML   = '<span style="color:var(--text-muted)">Reading…</span>';
+  _phfaReportBuf       = null;
+  _phfaReportName      = '';
+  _phfaByCounselor     = null;
+  _phfaRows            = null;
+
+  try {
+    const buf  = await file.arrayBuffer();
+    const wb   = window.XLSX.read(buf, { type: 'array' });
+    const ws   = wb.Sheets[wb.SheetNames[0]];
+    const rows = window.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+    if (rows.length < 2) throw new Error('File appears empty.');
+
+    const headers      = rows[0].map(h => String(h).trim());
+    const counselorIdx = headers.indexOf('Counselor');
+    const typeIdx      = headers.indexOf('Type');
+    if (counselorIdx === -1) throw new Error('Could not find "Counselor" column in the PHFA report.');
+    if (typeIdx === -1)      throw new Error('Could not find "Type" column in the PHFA report.');
+
+    // Count all interactions per counselor (Notes + F2F + Appointments all count)
+    const byCounselor = {};
+    rows.slice(1).forEach(row => {
+      const name = normalizeCounselorName(row[counselorIdx]);
+      const type = String(row[typeIdx] || '').trim();
+      if (!name) return;
+      if (!byCounselor[name]) byCounselor[name] = { total: 0, faceToFace: 0 };
+      byCounselor[name].total++;
+      if (type === 'Face-to-face session') byCounselor[name].faceToFace++;
+    });
+
+    _phfaReportBuf   = buf;
+    _phfaReportName  = file.name;
+    _phfaByCounselor = byCounselor;
+    _phfaRows        = rows.slice(1).filter(r => r.some(c => c !== ''));
+
+    await renderPhfaReconcile(byCounselor, statusEl);
+  } catch (err) {
+    statusEl.innerHTML = `<span style="color:var(--danger)">Error reading file: ${escHtml(err.message)}</span>`;
+  }
+}
+
+async function renderPhfaReconcile(phfaByCounselor, statusEl) {
+  try {
+    const data = await getOrLoadData();
+
+    // Count all NOFA sessions per counselor (these are what should appear in PHFA)
+    const appByCounselor = {};
+    data.sessions
+      .filter(s => isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0)
+      .forEach(s => {
+        const name = s.counselor || '';
+        if (!name) return;
+        appByCounselor[name] = (appByCounselor[name] || 0) + 1;
+      });
+
+    const hasPHFA  = phfaByCounselor && Object.keys(phfaByCounselor).length > 0;
+    const allNames = new Set([
+      ...(hasPHFA ? Object.keys(phfaByCounselor) : []),
+      ...Object.keys(appByCounselor),
+    ]);
+    const rows = [...allNames].sort();
+
+    let phfaTotal = 0, appTotal = 0;
+    const TH  = 'style="padding:0.3rem 0.6rem;font-size:0.68rem;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-muted);border-bottom:2px solid var(--border);text-align:left;"';
+    const TD  = 'style="padding:0.28rem 0.6rem;border-bottom:1px solid var(--border);font-size:0.8rem;"';
+    const TDR = 'style="padding:0.28rem 0.6rem;border-bottom:1px solid var(--border);font-size:0.8rem;text-align:right;"';
+
+    const bodyRows = rows.map(name => {
+      const phfa = hasPHFA ? (phfaByCounselor[name]?.total || 0) : null;
+      const app  = appByCounselor[name] || 0;
+      appTotal  += app;
+      if (phfa !== null) phfaTotal += phfa;
+
+      let flag = '';
+      if (hasPHFA) {
+        const diff = app - phfa;
+        flag = diff > 0
+          ? `<span style="color:var(--danger);font-weight:700;">+${diff} in app only</span>`
+          : diff < 0
+            ? `<span style="color:#b45309;font-weight:700;">${Math.abs(diff)} only in PHFA</span>`
+            : `<span style="color:var(--accent);">✓ match</span>`;
+      }
+      const bg = hasPHFA && (app - phfa) !== 0 ? '#fff8f0' : 'transparent';
+      return `<tr style="background:${bg}">
+        <td ${TD}>${escHtml(name)}</td>
+        <td ${TDR}>${phfa !== null ? phfa : '<span style="color:var(--text-muted)">—</span>'}</td>
+        <td ${TDR}>${app}</td>
+        <td ${TD}>${flag}</td>
+      </tr>`;
+    }).join('');
+
+    const totalPhfaCell = hasPHFA ? phfaTotal : '<span style="color:var(--text-muted)">—</span>';
+    let totalFlag = '';
+    if (hasPHFA) {
+      const totalDiff = appTotal - phfaTotal;
+      totalFlag = totalDiff > 0
+        ? `<span style="color:var(--danger);font-weight:700;">+${totalDiff} not in PHFA</span>`
+        : totalDiff < 0
+          ? `<span style="color:#b45309;font-weight:700;">${Math.abs(totalDiff)} only in PHFA</span>`
+          : `<span style="color:var(--accent);">✓ match</span>`;
+    }
+
+    const note = hasPHFA
+      ? 'App counts all NOFA sessions with hours logged. PHFA counts all interactions in the uploaded report (Notes, F2F, Appointments).'
+      : 'Upload a PHFA report above to compare against PHFA\'s records.';
+
+    const notifyBlock = hasPHFA ? `
+      <div style="margin-top:0.75rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+        <button id="phfaNotifyBtn" class="btn btn-primary btn-sm">Notify All Counselors</button>
+        <span id="phfaNotifyStatus" style="font-size:0.8rem;"></span>
+      </div>` : '';
+
+    statusEl.innerHTML = `
+      <div style="margin-top:0.5rem;overflow-x:auto;">
+        <table style="width:100%;border-collapse:collapse;max-width:600px;">
+          <thead><tr style="background:#f8f9fb;">
+            <th ${TH}>Counselor</th>
+            <th ${TH} style="text-align:right;">PHFA Report</th>
+            <th ${TH} style="text-align:right;">App</th>
+            <th ${TH}>Status</th>
+          </tr></thead>
+          <tbody>
+            ${bodyRows}
+            <tr style="border-top:2px solid var(--border);font-weight:700;">
+              <td ${TD}>Total</td>
+              <td ${TDR}>${totalPhfaCell}</td>
+              <td ${TDR}>${appTotal}</td>
+              <td ${TD}>${totalFlag}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p style="font-size:0.72rem;color:var(--text-muted);margin-top:0.4rem;">${note}</p>
+        ${notifyBlock}
+      </div>`;
+
+    const notifyBtn = statusEl.querySelector('#phfaNotifyBtn');
+    if (notifyBtn) notifyBtn.addEventListener('click', notifyAllCounselors);
+  } catch (err) {
+    statusEl.innerHTML = `<span style="color:var(--text-muted)">Could not load: ${escHtml(err.message)}</span>`;
+  }
+}
+
+// ── PHFA counselor notification ───────────────────────────────────────────────
+
+function phfaDateToIso(str) {
+  const p = String(str || '').split('/');
+  if (p.length < 3 || !p[2]) return '';
+  return `${p[2]}-${p[0].padStart(2, '0')}-${p[1].padStart(2, '0')}`;
+}
+
+function dateObjToIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function notifyAllCounselors() {
+  const btn      = document.getElementById('phfaNotifyBtn');
+  const statusEl = document.getElementById('phfaNotifyStatus');
+  if (!_phfaRows) return;
+  btn.disabled    = true;
+  btn.textContent = 'Sending…';
+  statusEl.textContent = '';
+
+  try {
+    const data = await getOrLoadData();
+
+    const webhookMap = {};
+    data.counselors.forEach(c => { if (c.chatWebhookUrl) webhookMap[c.name] = c.chatWebhookUrl; });
+
+    const MONTHS = ['January','February','March','April','May','June',
+                    'July','August','September','October','November','December'];
+    const monthLabel = `${MONTHS[data.mon - 1]} ${data.year}`;
+
+    // All counselor names from both sources — normalize PHFA names so "Dan" == "Daniel"
+    const allCounselors = new Set([
+      ..._phfaRows.map(r => normalizeCounselorName(r[PHFA_COL_COUNSELOR])).filter(Boolean),
+      ...data.sessions
+        .filter(s => isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0)
+        .map(s => s.counselor || '').filter(Boolean),
+    ]);
+
+    let notified = 0, clean = 0;
+    const noWebhook = [];
+
+    for (const name of allCounselors) {
+      const phfaForThis = _phfaRows.filter(r =>
+        normalizeCounselorName(r[PHFA_COL_COUNSELOR]) === name
+      );
+      const appForThis = data.sessions.filter(s =>
+        s.counselor === name && isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0
+      );
+
+      // Match sessions 1:1 by date + client last name
+      const phfaKeys = phfaForThis.map(r => {
+        const isoDate = phfaDateToIso(r[PHFA_COL_DATE]);
+        const last    = String(r[PHFA_COL_LAST_NAME] || '').trim().toLowerCase();
+        return `${isoDate}|${last}`;
+      });
+      const appKeys = appForThis.map(s => {
+        const isoDate = dateObjToIso(s.dateObj);
+        const last    = (data.clientMap[s.clientId]?.lastName || '').trim().toLowerCase();
+        return `${isoDate}|${last}`;
+      });
+
+      const phfaUsed = new Array(phfaForThis.length).fill(false);
+      const appUsed  = new Array(appForThis.length).fill(false);
+      appKeys.forEach((key, ai) => {
+        const pi = phfaKeys.findIndex((pk, i) => !phfaUsed[i] && pk === key);
+        if (pi !== -1) { phfaUsed[pi] = true; appUsed[ai] = true; }
+      });
+
+      const inAppNotPHFA = appForThis.filter((_, i) => !appUsed[i]);
+      const inPHFANotApp = phfaForThis.filter((_, i) => !phfaUsed[i]);
+
+      if (!inAppNotPHFA.length && !inPHFANotApp.length) { clean++; continue; }
+
+      const webhook = webhookMap[name];
+      if (!webhook) { noWebhook.push(name); continue; }
+
+      // Build message
+      const lines = [`*PHFA Session Reconciliation — ${monthLabel}*`];
+      lines.push(`Hi ${name.split(' ')[0]}, there are discrepancies to review:\n`);
+
+      if (inAppNotPHFA.length) {
+        lines.push(`*${inAppNotPHFA.length} session${inAppNotPHFA.length !== 1 ? 's' : ''} logged in the app but missing from the PHFA report:*`);
+        [...inAppNotPHFA]
+          .sort((a, b) => dateObjToIso(a.dateObj).localeCompare(dateObjToIso(b.dateObj)))
+          .forEach(s => {
+            const iso    = dateObjToIso(s.dateObj);
+            const mmdd   = `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+            const client = data.clientMap[s.clientId]?.clientName || s.clientName || s.clientId;
+            lines.push(`• ${mmdd} — ${client}`);
+          });
+      }
+
+      if (inPHFANotApp.length) {
+        if (inAppNotPHFA.length) lines.push('');
+        lines.push(`*${inPHFANotApp.length} session${inPHFANotApp.length !== 1 ? 's' : ''} in the PHFA report but not logged in the app:*`);
+        [...inPHFANotApp]
+          .sort((a, b) => phfaDateToIso(a[PHFA_COL_DATE]).localeCompare(phfaDateToIso(b[PHFA_COL_DATE])))
+          .forEach(r => {
+            const iso    = phfaDateToIso(r[PHFA_COL_DATE]);
+            const mmdd   = `${iso.slice(5, 7)}/${iso.slice(8, 10)}`;
+            const client = `${r[PHFA_COL_FIRST_NAME]} ${r[PHFA_COL_LAST_NAME]}`.trim();
+            const type   = String(r[PHFA_COL_TYPE] || '').trim();
+            lines.push(`• ${mmdd} — ${client}${type ? ` (${type})` : ''}`);
+          });
+      }
+
+      lines.push('\nPlease review and update your records before the next submission.');
+
+      await fetch(webhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: lines.join('\n') }),
+      });
+      notified++;
+    }
+
+    let result = `Sent to ${notified} counselor${notified !== 1 ? 's' : ''}`;
+    if (clean)           result += ` · ${clean} with no discrepancies skipped`;
+    if (noWebhook.length) result += ` · No webhook on file: ${noWebhook.join(', ')}`;
+    statusEl.style.color = 'var(--accent)';
+    statusEl.textContent = result;
+  } catch (err) {
+    statusEl.style.color = 'var(--danger)';
+    statusEl.textContent = 'Failed: ' + err.message;
+  } finally {
+    btn.disabled    = false;
+    btn.textContent = 'Notify All Counselors';
+  }
 }
 
 // ── Sessions missing Rx scanner ───────────────────────────────────────────────
@@ -211,6 +502,10 @@ function buildParDetailHtml(sessions, hudEvents, s1Direct, clientMap) {
         <td ${DT}>${escHtml(s.rxNumber||'—')}</td>
         <td ${DT}>${tp}</td>
         <td ${DT} style="text-align:right">${hrs}</td>
+        <td ${DT}><button class="del-session-btn"
+          data-client-id="${escAttr(s.clientId)}" data-session-id="${escAttr(s.sessionId)}"
+          style="background:none;border:none;cursor:pointer;color:var(--danger);font-size:1rem;padding:0.1rem 0.3rem;line-height:1;"
+          title="Delete session">×</button></td>
       </tr>`;
     }).join('');
   const s1Rows = [...(s1Direct||[])]
@@ -240,7 +535,7 @@ function buildParDetailHtml(sessions, hudEvents, s1Direct, clientMap) {
   return `<table style="width:100%;border-collapse:collapse">
     <thead><tr>
       <th ${THs}>Date</th><th ${THs}>Client / Activity</th><th ${THs}>Rx #</th>
-      <th ${THs}>Type</th><th ${THs} style="text-align:right">Hrs</th>
+      <th ${THs}>Type</th><th ${THs} style="text-align:right">Hrs</th><th ${THs}></th>
     </tr></thead>
     <tbody>${sessRows}${s1Rows}${talRows}</tbody></table>`;
 }
@@ -258,6 +553,10 @@ function buildCmlDetailHtml(sessions, adminEntries, clientMap) {
         <td ${DT}><a href="client.html?id=${escAttr(s.clientId)}" target="_blank" style="color:var(--accent)">${escHtml(nm)}</a></td>
         <td ${DT}>${escHtml(s.rxNumber||'—')}</td>
         <td ${DT} style="text-align:right">${hrs}</td>
+        <td ${DT}><button class="del-session-btn"
+          data-client-id="${escAttr(s.clientId)}" data-session-id="${escAttr(s.sessionId)}"
+          style="background:none;border:none;cursor:pointer;color:var(--danger);font-size:1rem;padding:0.1rem 0.3rem;line-height:1;"
+          title="Delete session">×</button></td>
       </tr>`;
     }).join('');
   const adminRows = [...adminEntries]
@@ -268,12 +567,15 @@ function buildCmlDetailHtml(sessions, adminEntries, clientMap) {
         <td ${DT}>${escHtml(e.date||'—')}</td>
         <td ${DT} colspan="2" style="font-style:italic;color:var(--text-muted)">${escHtml(e.description||'Admin CML entry')}</td>
         <td ${DT} style="text-align:right">${hrs}</td>
+        <td ${DT}><button class="del-hud-event-btn" data-hud-id="${escAttr(e.id)}"
+          style="background:none;border:none;cursor:pointer;color:var(--danger);font-size:1rem;padding:0.1rem 0.3rem;line-height:1;"
+          title="Delete entry">×</button></td>
       </tr>`;
     }).join('');
   return `<table style="width:100%;border-collapse:collapse">
     <thead><tr>
       <th ${THs}>Date</th><th ${THs}>Client</th><th ${THs}>Rx #</th>
-      <th ${THs} style="text-align:right">Hrs</th>
+      <th ${THs} style="text-align:right">Hrs</th><th ${THs}></th>
     </tr></thead>
     <tbody>${sessRows}${adminRows}</tbody></table>`;
 }
@@ -302,88 +604,204 @@ function buildTalDetailHtml(hudEvents) {
 }
 
 // ── Status table ──────────────────────────────────────────────────────────────
+
+function renderStatusTable(data, wrap) {
+  const TH = 'style="text-align:left;padding:0.4rem 0.75rem;border-bottom:2px solid var(--border);font-size:0.7rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);"';
+  const TD = 'style="padding:0.45rem 0.75rem;border-bottom:1px solid var(--border);"';
+  const sessionsReady = data.sessions !== null;
+
+  const rows = data.counselors.filter(c => c.active !== false).map(c => {
+    const mySessions = sessionsReady
+      ? data.sessions.filter(s => s.counselor === c.name && isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0)
+      : [];
+    const counselorMatch = e => e.counselorId === c.id || (!e.counselorId && e.counselorName === c.name);
+    const myTM       = data.hudEvents.filter(e => e.type === 'training_marketing' && counselorMatch(e));
+    const myCMLAdmin = data.hudEvents.filter(e => e.type === 'admin_cml'          && counselorMatch(e));
+    const myS1Direct = data.hudEvents.filter(e => e.type === 'admin_direct'       && counselorMatch(e));
+    const cmlSessions = mySessions.filter(s =>
+      s.hudType === 'case_management' || s.billingType === 'Court' || s.counselingType === 'COURT'
+    );
+    const parEntries  = mySessions.length + myTM.length + myS1Direct.length;
+    const cmlCnt      = cmlSessions.length + myCMLAdmin.length;
+    const talCnt      = myTM.length;
+    const issues      = [];
+    if (!c.staffNumber) issues.push('missing Staff #');
+    if (!c.staffTitle)  issues.push('missing Title');
+    if (!c.baseSalary)  issues.push('missing Base Salary');
+
+    const cid     = escAttr(c.id);
+    const parHtml = buildParDetailHtml(mySessions, myTM, myS1Direct, data.clientMap || {});
+    const cmlHtml = buildCmlDetailHtml(cmlSessions, myCMLAdmin, data.clientMap || {});
+    const talHtml = buildTalDetailHtml(myTM);
+
+    const countCell = (n, cat) => {
+      if (!sessionsReady && (cat === 'par' || cat === 'cml')) {
+        const hudOnly = cat === 'par' ? myTM.length + myS1Direct.length : myCMLAdmin.length;
+        const display = hudOnly > 0
+          ? `<span style="color:var(--accent);font-weight:600;">${hudOnly}</span><span style="color:var(--text-muted);font-size:0.72rem;"> +…</span>`
+          : `<span style="color:var(--text-muted);font-size:0.72rem;">…</span>`;
+        return display;
+      }
+      return n > 0
+        ? `<button class="det-toggle" data-cid="${cid}" data-cat="${cat}" style="background:none;border:none;cursor:pointer;color:var(--accent);font-weight:600;font-size:inherit;text-decoration:underline dotted;padding:0;">${n}</button>`
+        : `<span style="color:var(--text-muted)">0</span>`;
+    };
+
+    return `<tr>
+        <td ${TD}>${escHtml(c.name)}</td>
+        <td ${TD} style="text-align:center">${countCell(parEntries,'par')}</td>
+        <td ${TD} style="text-align:center">${countCell(cmlCnt,'cml')}</td>
+        <td ${TD} style="text-align:center">${countCell(talCnt,'tal')}</td>
+        <td ${TD}>${issues.length ? issues.map(i => `<span class="warn-badge">⚠ ${i}</span>`).join(' ') : '<span style="color:var(--accent);font-size:0.8rem;">✓ OK</span>'}</td>
+      </tr>
+      <tr id="det-${cid}" style="display:none">
+        <td colspan="5" style="padding:0;background:var(--bg-alt,#f8f9fa)">
+          <div id="det-${cid}-par" style="display:none">${parHtml}</div>
+          <div id="det-${cid}-cml" style="display:none">${cmlHtml}</div>
+          <div id="det-${cid}-tal" style="display:none">${talHtml}</div>
+        </td>
+      </tr>`;
+  }).join('');
+
+  const loadingNote = !sessionsReady
+    ? '<p style="font-size:0.72rem;color:var(--text-muted);margin-top:0.5rem;">Loading session counts…</p>'
+    : '';
+
+  wrap.innerHTML = `
+    <table class="status-table">
+      <thead><tr>
+        <th ${TH}>Counselor</th>
+        <th ${TH} style="text-align:center;">PAR Entries</th>
+        <th ${TH} style="text-align:center;">CML Entries</th>
+        <th ${TH} style="text-align:center;">TAL Entries</th>
+        <th ${TH}>Issues</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>${loadingNote}`;
+
+  wrap.querySelectorAll('.det-toggle').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const { cid, cat } = btn.dataset;
+      const detRow  = document.getElementById(`det-${cid}`);
+      const allDivs = ['par','cml','tal'].map(k => document.getElementById(`det-${cid}-${k}`));
+      const target  = document.getElementById(`det-${cid}-${cat}`);
+      const isOpen  = detRow.style.display !== 'none' && target && target.style.display !== 'none';
+      detRow.style.display = 'none';
+      allDivs.forEach(d => { if (d) d.style.display = 'none'; });
+      if (!isOpen) { detRow.style.display = ''; if (target) target.style.display = ''; }
+    });
+  });
+
+  wrap.querySelectorAll('.del-hud-event-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this entry? This cannot be undone.')) return;
+      btn.disabled = true;
+      try {
+        await deleteDoc(doc(db, 'hudEvents', btn.dataset.hudId));
+        _dataCache = null; _cacheKey = '';
+        await refreshStatus();
+      } catch (err) {
+        alert('Delete failed: ' + err.message);
+        btn.disabled = false;
+      }
+    });
+  });
+
+  wrap.querySelectorAll('.del-session-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this session from the client record? This cannot be undone.')) return;
+      btn.disabled = true;
+      try {
+        await deleteDoc(doc(db, 'clients', btn.dataset.clientId, 'sessions', btn.dataset.sessionId));
+        _dataCache = null; _cacheKey = '';
+        await refreshStatus();
+      } catch (err) {
+        alert('Delete failed: ' + err.message);
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
 async function refreshStatus() {
   const wrap = document.getElementById('statusTableWrap');
   wrap.innerHTML = '<p style="color:var(--text-muted);font-size:0.875rem;">Loading…</p>';
 
   try {
-    const data = await getOrLoadData();
-    _counselors = data.counselors;
+    const key = `${_year}-${_mon}`;
 
-    const TH = 'style="text-align:left;padding:0.4rem 0.75rem;border-bottom:2px solid var(--border);font-size:0.7rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-muted);"';
-    const TD = 'style="padding:0.45rem 0.75rem;border-bottom:1px solid var(--border);"';
+    if (_dataCache && _cacheKey === key) {
+      _counselors = _dataCache.counselors;
+      renderStatusTable(_dataCache, wrap);
+      renderExportButtons(_dataCache.counselors.filter(c => c.active !== false));
+      const reconcileEl = document.getElementById('phfaReconcileStatus');
+      if (reconcileEl) await renderPhfaReconcile(_phfaByCounselor, reconcileEl);
+      return;
+    }
 
-    const rows = data.counselors.filter(c => c.active !== false).map(c => {
-      const mySessions  = data.sessions.filter(s => s.counselor === c.name && isNofaSession(s, data.nofaRxSet) && (parseFloat(s.hours) || 0) > 0);
-      const counselorMatch = e => e.counselorId === c.id || (!e.counselorId && e.counselorName === c.name);
-      const myTM        = data.hudEvents.filter(e => e.type === 'training_marketing' && counselorMatch(e));
-      const myCMLAdmin  = data.hudEvents.filter(e => e.type === 'admin_cml' && counselorMatch(e));
-      const myS1Direct  = data.hudEvents.filter(e => e.type === 'admin_direct'  && counselorMatch(e));
-      const cmlSessions = mySessions.filter(s => s.hudType === 'case_management');
-      const parEntries  = mySessions.length + myTM.length + myS1Direct.length;
-      const cmlCnt      = cmlSessions.length + myCMLAdmin.length;
-      const talCnt      = myTM.length;
-      const issues      = [];
-      if (!c.staffNumber) issues.push('missing Staff #');
-      if (!c.staffTitle)  issues.push('missing Title');
-      if (!c.baseSalary)  issues.push('missing Base Salary');
+    // Phase 1 — fast queries: counselors + hudEvents + schedHours
+    const monthKey = `${_year}-${String(_mon).padStart(2, '0')}`;
+    const ld = lastDay(_year, _mon);
+    const [counselorSnap, hudEventsSnap, schedSnap] = await Promise.all([
+      getDocs(query(collection(db, 'counselors'), orderBy('name'))),
+      getDocs(query(collection(db, 'hudEvents'), where('month', '==', monthKey))),
+      getDocs(collection(db, 'hudScheduledHours')),
+    ]);
 
-      const cid     = escAttr(c.id);
-      const parHtml = buildParDetailHtml(mySessions, myTM, myS1Direct, data.clientMap);
-      const cmlHtml = buildCmlDetailHtml(cmlSessions, myCMLAdmin, data.clientMap);
-      const talHtml = buildTalDetailHtml(myTM);
+    const counselors = counselorSnap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter(c => c.active !== false && c.isCounselor !== false);
+    const hudEvents = hudEventsSnap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter(e => e.type === 'training_marketing' || e.type === 'admin_cml' || e.type === 'admin_direct');
+    const scheduledHoursMap = {};
+    schedSnap.docs.forEach(d => { scheduledHoursMap[d.id] = d.data(); });
 
-      const countBtn = (n, cat) => n > 0
-        ? `<button class="det-toggle" data-cid="${cid}" data-cat="${cat}" style="background:none;border:none;cursor:pointer;color:var(--accent);font-weight:600;font-size:inherit;text-decoration:underline dotted;padding:0;">${n}</button>`
-        : `<span style="color:var(--text-muted)">0</span>`;
+    _counselors = counselors;
+    const partialData = { year: _year, mon: _mon, ld, lastDayFmt: fmtDate(ld),
+      fileDateStr: fileDate(_year, _mon), counselors, hudEvents, scheduledHoursMap,
+      sessions: null, clientMap: {}, nofaRxSet: new Set() };
 
-      return `<tr>
-          <td ${TD}>${escHtml(c.name)}</td>
-          <td ${TD} style="text-align:center">${countBtn(parEntries,'par')}</td>
-          <td ${TD} style="text-align:center">${countBtn(cmlCnt,'cml')}</td>
-          <td ${TD} style="text-align:center">${countBtn(talCnt,'tal')}</td>
-          <td ${TD}>${issues.length ? issues.map(i => `<span class="warn-badge">⚠ ${i}</span>`).join(' ') : '<span style="color:var(--accent);font-size:0.8rem;">✓ OK</span>'}</td>
-        </tr>
-        <tr id="det-${cid}" style="display:none">
-          <td colspan="5" style="padding:0;background:var(--bg-alt,#f8f9fa)">
-            <div id="det-${cid}-par" style="display:none">${parHtml}</div>
-            <div id="det-${cid}-cml" style="display:none">${cmlHtml}</div>
-            <div id="det-${cid}-tal" style="display:none">${talHtml}</div>
-          </td>
-        </tr>`;
-    }).join('');
+    renderStatusTable(partialData, wrap);
+    renderExportButtons(counselors.filter(c => c.active !== false));
 
-    wrap.innerHTML = `
-      <table class="status-table">
-        <thead>
-          <tr>
-            <th ${TH}>Counselor</th>
-            <th ${TH} style="text-align:center;">PAR Entries</th>
-            <th ${TH} style="text-align:center;">CML Entries</th>
-            <th ${TH} style="text-align:center;">TAL Entries</th>
-            <th ${TH}>Issues</th>
-          </tr>
-        </thead>
-        <tbody>${rows}</tbody>
-      </table>`;
+    // Phase 2 — slow queries: clients + rxNumbers + sessions
+    const [clientSnap, rxSnap, sessSnap] = await Promise.all([
+      getDocs(collection(db, 'clients')),
+      getDocs(collectionGroup(db, 'rxNumbers')),
+      getDocs(collectionGroup(db, 'sessions')),
+    ]);
 
-    wrap.querySelectorAll('.det-toggle').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const { cid, cat } = btn.dataset;
-        const detRow  = document.getElementById(`det-${cid}`);
-        const allDivs = ['par','cml','tal'].map(k => document.getElementById(`det-${cid}-${k}`));
-        const target  = document.getElementById(`det-${cid}-${cat}`);
-        const isOpen  = detRow.style.display !== 'none' && target && target.style.display !== 'none';
-        detRow.style.display = 'none';
-        allDivs.forEach(d => { if (d) d.style.display = 'none'; });
-        if (!isOpen) {
-          detRow.style.display = '';
-          if (target) target.style.display = '';
-        }
-      });
+    const clientMap = {};
+    clientSnap.docs.forEach(d => {
+      const c = d.data();
+      const parts = (c.clientName || '').trim().split(/\s+/);
+      clientMap[d.id] = { clientName: c.clientName || '', firstName: parts[0] || '',
+        lastName: parts.slice(1).join(' ') || '', billingType: c.billingType || null };
+    });
+    const nofaRxSet = new Set();
+    rxSnap.docs.forEach(d => {
+      const r = d.data();
+      if (r.guarantor === 'NOFA' && r.active !== false && r.rxNumber) nofaRxSet.add(r.rxNumber.trim());
+    });
+    const sessions = [];
+    sessSnap.docs.forEach(d => {
+      const s = d.data(); const clientId = d.ref.parent.parent.id;
+      if (s.deleted) return;
+      const dateObj = toDateObj(s.date);
+      if (!dateObj) return;
+      if (dateObj.getFullYear() !== _year || (dateObj.getMonth() + 1) !== _mon) return;
+      if (s.rxGuarantor === 'Non-Billable') return;
+      sessions.push({ sessionId: d.id, clientId, dateObj, ...s });
     });
 
-    renderExportButtons(data.counselors.filter(c => c.active !== false));
+    const fullData = { ...partialData, clientMap, nofaRxSet, sessions };
+    _dataCache = fullData; _cacheKey = key;
+
+    renderStatusTable(fullData, wrap);
+
+    const reconcileEl = document.getElementById('phfaReconcileStatus');
+    if (reconcileEl) await renderPhfaReconcile(_phfaByCounselor, reconcileEl);
   } catch (err) {
     wrap.innerHTML = `<p class="error-msg">Failed to load: ${err.message}</p>`;
     console.error(err);
@@ -428,7 +846,8 @@ function renderExportButtons(counselors) {
 // ── Data loading ──────────────────────────────────────────────────────────────
 async function getOrLoadData() {
   const key = `${_year}-${_mon}`;
-  if (_dataCache && _cacheKey === key) return _dataCache;
+  // Use cache only if sessions are fully loaded (not the partial phase-1 snapshot)
+  if (_dataCache && _cacheKey === key && _dataCache.sessions !== null) return _dataCache;
   _dataCache  = await loadAllData(_year, _mon);
   _cacheKey   = key;
   return _dataCache;
@@ -477,6 +896,7 @@ async function loadAllData(year, mon) {
   sessSnap.docs.forEach(d => {
     const s        = d.data();
     const clientId = d.ref.parent.parent.id;
+    if (s.deleted) return;
     const dateObj  = toDateObj(s.date);
     if (!dateObj) return;
     if (dateObj.getFullYear() !== year || (dateObj.getMonth() + 1) !== mon) return;
@@ -875,6 +1295,12 @@ async function genAll(data) {
     if (tmcrf.pdfBuf) {
       zip.file(`101_HUD_TMCRF_CoreLogic_${dateStr}.pdf`, tmcrf.pdfBuf);
     }
+  }
+
+  // PHFA session report — include as-is if uploaded
+  if (_phfaReportBuf) {
+    const rptName = _phfaReportName || `PHFAHUDRpt_${dateStr}.xlsx`;
+    zip.file(rptName, _phfaReportBuf);
   }
 
   const blob    = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });

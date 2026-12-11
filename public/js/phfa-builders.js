@@ -88,6 +88,20 @@ function isNofaSession(s, nofaRxSet) {
 function roundTo25(h) { return Math.round(h * 4) / 4; }
 function roundTo15(m) { return Math.round(m / 15) * 15; }
 
+const FIRST_NAME_ALIASES = {
+  'dan': 'daniel', 'bill': 'william', 'will': 'william',
+  'bob': 'robert',  'rob': 'robert',  'mike': 'michael',
+  'jim': 'james',   'tom': 'thomas',  'liz': 'elizabeth',
+  'beth': 'elizabeth', 'kate': 'katherine', 'kathy': 'katherine',
+};
+function normalizeName(name) {
+  const parts = String(name || '').trim().split(/\s+/);
+  if (!parts.length || !parts[0]) return String(name || '').trim();
+  const canon = FIRST_NAME_ALIASES[parts[0].toLowerCase()] || parts[0].toLowerCase();
+  const first = canon.charAt(0).toUpperCase() + canon.slice(1);
+  return parts.length > 1 ? `${first} ${parts.slice(1).join(' ')}` : first;
+}
+
 // Day number from "YYYY-MM-DD" string without full Date parsing (timezone-safe).
 function parseDay(dateStr) {
   if (!dateStr) return 0;
@@ -181,8 +195,13 @@ export async function buildPHFAPAR(counselor, data) {
       const d = s.dateObj.getDate();
       const h = roundTo25(parseFloat(s.hours) || 0);
       if (!h) return;
+      const isCourt = s.billingType === 'Court' || s.counselingType === 'COURT';
       if (isNofaSession(s, nofaRxSet)) {
-        calByDay[d] = (calByDay[d] || 0) + h;
+        if (isCourt) {
+          cmlByDay[d] = (cmlByDay[d] || 0) + h; // Court → row 21 (CML/Processing-Intake)
+        } else {
+          calByDay[d] = (calByDay[d] || 0) + h;
+        }
       } else {
         const row = S4_MAP[s.hudType] || 103;
         if (!s4ByRow[row]) s4ByRow[row] = {};
@@ -255,20 +274,46 @@ export async function buildPHFAPAR(counselor, data) {
 // Template holds rows 19-48 (30 rows) with total at row 49.
 // Produces a CML for every employee (even if empty).
 export async function buildPHFACML(counselor, data) {
-  const { ld, hudEvents } = data;
+  const { ld, hudEvents, sessions, nofaRxSet, clientMap } = data;
 
   const isMyCml = e =>
     e.counselorId === counselor.id ||
     (!e.counselorId && e.counselorName === counselor.name);
 
-  const entries = hudEvents
+  const adminEntries = hudEvents
     .filter(e => e.type === 'admin_cml' && isMyCml(e))
     .map(e => ({
       date:    strToDate(e.date),
       name:    counselor.name,
       desc:    (e.description || '') + (e.rxNumber ? `; RX: ${e.rxNumber}` : ''),
       minutes: roundTo15(e.durationMinutes || 0),
-    }))
+    }));
+
+  // Court appearance sessions auto-count as CML
+  const courtEntries = (sessions || [])
+    .filter(s =>
+      s.counselor === counselor.name &&
+      (s.billingType === 'Court' || s.counselingType === 'COURT') &&
+      isNofaSession(s, nofaRxSet || new Set())
+    )
+    .map(s => {
+      const client = (clientMap || {})[s.clientId];
+      const dateStr = s.dateObj
+        ? `${s.dateObj.getFullYear()}-${String(s.dateObj.getMonth()+1).padStart(2,'0')}-${String(s.dateObj.getDate()).padStart(2,'0')}`
+        : (typeof s.date === 'string' ? s.date.slice(0, 10) : '');
+      const county = (s.caseStatus || '').replace(/^Court — /i, '');
+      const desc   = [county ? `Court — ${county}` : 'Court Appearance',
+                      client?.clientName || s.clientName || '',
+                      s.rxNumber ? `RX: ${s.rxNumber}` : ''].filter(Boolean).join('; ');
+      return {
+        date:    strToDate(dateStr),
+        name:    counselor.name,
+        desc,
+        minutes: roundTo15((parseFloat(s.hours) || 0) * 60),
+      };
+    });
+
+  const entries = [...adminEntries, ...courtEntries]
     .sort((a, b) => (a.date || 0) - (b.date || 0));
 
   const DATA_START = 19;
@@ -388,6 +433,8 @@ export async function buildPHFATAL(data) {
 
   const cMap = {};
   counselors.forEach(c => { cMap[c.id] = c; });
+  const cByName = {};
+  counselors.forEach(c => { cByName[normalizeName(c.name)] = c; });
 
   function parseTime(str) {
     if (!str) return null;
@@ -406,7 +453,7 @@ export async function buildPHFATAL(data) {
     .map(e => ({
       date:    strToDate(e.date),
       time:    parseTime(e.startTime),
-      staffNo: (cMap[e.counselorId] || {}).staffNumber || '',
+      staffNo: (cMap[e.counselorId] || cByName[normalizeName(e.counselorName)] || {}).staffNumber || '',
       name:    e.counselorName || '',
       desc:    e.description || '',
       actType: e.costType === 'M' ? 'Marketing and outreach' : 'Training',

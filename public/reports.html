@@ -107,6 +107,7 @@
   <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 <body>
   <nav class="nav"></nav>
@@ -510,6 +511,18 @@
         <p id="statusMsg" class="hidden"></p>
 
         <div class="report-section">
+          <div class="report-section-title">HUD Report Session Reconciliation</div>
+          <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;margin-bottom:0.5rem;">
+            <label class="btn btn-secondary btn-sm" for="phfaReportInput" style="cursor:pointer;white-space:nowrap;">Upload PHFA Report (.xlsx)</label>
+            <input type="file" id="phfaReportInput" accept=".xlsx" style="display:none;">
+            <span id="phfaReportFileName" style="font-size:0.875rem;color:var(--text-muted);">No file selected</span>
+          </div>
+          <div id="phfaReconcileStatus" style="font-size:0.8125rem;min-height:1.4em;"></div>
+        </div>
+
+        <hr class="divider">
+
+        <div class="report-section">
           <div class="report-section-title">Client Activity Log · Training Activity Log · Invoice</div>
           <div class="btn-group">
             <button id="genCalBtn" class="btn btn-primary">Generate CAL</button>
@@ -623,29 +636,6 @@
         </div>
       </div>
 
-      <!-- Session import + missing Rx scanner -->
-      <div class="card" style="margin-bottom:1.25rem;max-width:860px;">
-        <div class="card-title">Session Import</div>
-        <p style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:0.75rem;">
-          Scans sessions from Jan 2026 onward and creates HUD entries for NOFA qualifying ones. Safe to re-run.
-        </p>
-        <button id="importSessionsBtn" class="btn btn-secondary">Import from Sessions</button>
-        <p id="importMsg" class="hidden" style="margin-top:0.75rem;font-size:0.8125rem;"></p>
-      </div>
-
-      <div class="card" style="max-width:860px;">
-        <div class="card-title">Sessions Missing Rx / Guarantor</div>
-        <p style="font-size:0.8125rem;color:var(--text-muted);margin-bottom:0.75rem;">
-          Finds In-Person, Case Management, and Court sessions from Jan 2026 onward with no Rx number.
-        </p>
-        <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.75rem;">
-          <button id="scanMissingRxBtn" class="btn btn-secondary">Scan Sessions</button>
-          <select id="missingRxCounselor" style="font-size:0.8125rem;padding:0.3rem 0.5rem;border:1px solid var(--border);border-radius:var(--radius);">
-            <option value="">All Counselors</option>
-          </select>
-        </div>
-        <div id="missingRxResult" style="font-size:0.8125rem;color:var(--text-muted);">Click Scan to begin.</div>
-      </div>
     </div>
 
   </main>
@@ -762,7 +752,7 @@
     import { initChciReports } from './js/chci-reports.js?v=3';
     import { initNoContactReport } from './js/no-contact-report.js';
     import { initHemapLog } from './js/hemap-reports.js';
-    import { initHudReports }     from './js/hud-reports.js';
+    import { initHudReports }     from './js/hud-reports.js?v=13';
     import { initTmcrf }          from './js/tmcrf.js?v=2';
     import { initCloseoutSurveys } from './js/closeout-surveys.js';
 
