@@ -183,6 +183,9 @@ async function loadStaff() {
         data-base-salary="${escAttr(c?.baseSalary != null ? String(c.baseSalary) : '')}"
         data-fringe="${escAttr(c?.fringe != null ? String(c.fringe) : '')}"
         data-rate-effective="${escAttr(c?.rateEffectiveFrom || '')}"
+        data-invoice-name="${escAttr(c?.invoiceName || '')}"
+        data-invoice-code="${escAttr(c?.invoiceCode || '')}"
+        data-pay-rate-effective-date="${escAttr(c?.payRateEffectiveDate || '')}"
         data-role="${escAttr(u?.role || '')}"`;
 
       const title = hasStaff && c.staffTitle ? escHtml(c.staffTitle) : '<span style="color:var(--text-muted);">—</span>';
@@ -227,7 +230,9 @@ async function loadStaff() {
       btn.addEventListener('click', () => openEditCounselor(
         btn.dataset.cid, btn.dataset.uid, btn.dataset.name, btn.dataset.staffNum,
         btn.dataset.staffTitle, btn.dataset.isCounselor === 'true',
-        btn.dataset.baseSalary, btn.dataset.fringe, btn.dataset.rateEffective, btn.dataset.role
+        btn.dataset.baseSalary, btn.dataset.fringe, btn.dataset.rateEffective,
+        btn.dataset.invoiceName, btn.dataset.invoiceCode, btn.dataset.payRateEffectiveDate,
+        btn.dataset.role
       )));
 
     container.querySelectorAll('.staff-toggle-btn').forEach(btn =>
@@ -325,7 +330,7 @@ function closeStaffModal() {
   document.getElementById('editCounselorModal').classList.add('hidden');
 }
 
-function openEditCounselor(cid, uid, name, staffNum, staffTitle, isCounselor, baseSalary, fringe, rateEffectiveFrom, role) {
+function openEditCounselor(cid, uid, name, staffNum, staffTitle, isCounselor, baseSalary, fringe, rateEffectiveFrom, invoiceName, invoiceCode, payRateEffectiveDate, role) {
   document.getElementById('editCounselorId').value              = cid || '';
   document.getElementById('editStaffUserId').value              = uid || '';
   document.getElementById('editCounselorName').value            = name || '';
@@ -334,7 +339,10 @@ function openEditCounselor(cid, uid, name, staffNum, staffTitle, isCounselor, ba
   document.getElementById('editCounselorIsCounselor').checked   = isCounselor !== false && isCounselor !== 'false';
   document.getElementById('editCounselorBaseSalary').value      = baseSalary || '';
   document.getElementById('editCounselorFringe').value          = fringe || '';
-  document.getElementById('editCounselorEffectiveFrom').value   = rateEffectiveFrom || '';
+  document.getElementById('editCounselorEffectiveFrom').value        = rateEffectiveFrom || '';
+  document.getElementById('editCounselorInvoiceName').value          = invoiceName || '';
+  document.getElementById('editCounselorInvoiceCode').value          = invoiceCode || '';
+  document.getElementById('editCounselorPayRateEffectiveDate').value = payRateEffectiveDate || '';
   document.getElementById('editCounselorError').classList.add('hidden');
   document.getElementById('editCounselorSaveBtn').disabled    = false;
   document.getElementById('editCounselorSaveBtn').textContent = 'Save';
@@ -373,9 +381,12 @@ async function saveEditCounselor() {
   }
 
   const staffNum      = staffNumRaw !== '' ? parseInt(staffNumRaw, 10) : null;
-  const baseSalaryRaw     = document.getElementById('editCounselorBaseSalary').value.trim();
-  const fringeRaw         = document.getElementById('editCounselorFringe').value.trim();
-  const rateEffectiveFrom = document.getElementById('editCounselorEffectiveFrom').value || null;
+  const baseSalaryRaw         = document.getElementById('editCounselorBaseSalary').value.trim();
+  const fringeRaw             = document.getElementById('editCounselorFringe').value.trim();
+  const rateEffectiveFrom     = document.getElementById('editCounselorEffectiveFrom').value || null;
+  const invoiceName           = document.getElementById('editCounselorInvoiceName').value.trim() || null;
+  const invoiceCode           = document.getElementById('editCounselorInvoiceCode').value.trim().toUpperCase() || null;
+  const payRateEffectiveDate  = document.getElementById('editCounselorPayRateEffectiveDate').value || null;
 
   saveBtn.disabled    = true;
   saveBtn.textContent = 'Saving…';
@@ -389,9 +400,12 @@ async function saveEditCounselor() {
       const update = {
         name, staffTitle: staffTitle || '', isCounselor, updatedAt: serverTimestamp(),
         staffNumber: staffNum !== null ? staffNum : null,
-        baseSalary:        baseSalaryRaw !== '' ? parseFloat(baseSalaryRaw) : null,
-        fringe:            fringeRaw     !== '' ? parseFloat(fringeRaw)     : null,
-        rateEffectiveFrom: rateEffectiveFrom,
+        baseSalary:            baseSalaryRaw !== '' ? parseFloat(baseSalaryRaw) : null,
+        fringe:                fringeRaw     !== '' ? parseFloat(fringeRaw)     : null,
+        rateEffectiveFrom:     rateEffectiveFrom,
+        invoiceName:           invoiceName,
+        invoiceCode:           invoiceCode,
+        payRateEffectiveDate:  payRateEffectiveDate,
       };
       ops.push(updateDoc(doc(db, 'counselors', cid), update));
     }
