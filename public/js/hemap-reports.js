@@ -1,5 +1,6 @@
 ﻿import { db } from './firebase-config.js';
 import { isAdmin } from './auth.js?v=2';
+import { GOOGLE_CHAT_CLOSURE_WEBHOOK } from './app-config.js';
 import {
   collection, getDocs, addDoc, updateDoc, deleteDoc, doc,
   query, orderBy, serverTimestamp,
@@ -307,6 +308,22 @@ async function saveHemapEntry() {
       await updateDoc(doc(db, 'hemapSubmissions', _editingId), data);
     } else {
       await addDoc(collection(db, 'hemapSubmissions'), { ...data, createdAt: serverTimestamp() });
+      if (GOOGLE_CHAT_CLOSURE_WEBHOOK) {
+        const dateFmt = new Date(dateSent + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const lines = [
+          `🏠 HEMAP submitted — *${clientName}*`,
+          address ? `Address: ${address}` : null,
+          `Date sent: ${dateFmt}  ·  Hours: ${hours}  ·  Total: $${(hours * HEMAP_RATE).toFixed(2)}`,
+          counselor ? `Counselor: ${counselor}` : null,
+          comments  ? `Notes: ${comments}`      : null,
+          `Logged by: ${_profile?.name || 'unknown'}`,
+        ].filter(Boolean).join('\n');
+        fetch(GOOGLE_CHAT_CLOSURE_WEBHOOK, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: lines }),
+        }).catch(() => {});
+      }
     }
     closeHemapModal();
     await loadHemapSubmissions();
