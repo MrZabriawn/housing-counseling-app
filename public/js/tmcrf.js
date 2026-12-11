@@ -9,9 +9,12 @@ const MONTH_NAMES = [
 let _sharedRecords = [];
 let _sharedFees    = [];
 let _sharedMonth   = '';
+let _sharedPdfBuf  = null;
+let _sharedPdfName = '';
 
 export function getTmcrfData() {
-  return { records: _sharedRecords, fees: _sharedFees, month: _sharedMonth };
+  return { records: _sharedRecords, fees: _sharedFees, month: _sharedMonth,
+           pdfBuf: _sharedPdfBuf, pdfName: _sharedPdfName };
 }
 
 export function initTmcrf() {
@@ -35,6 +38,8 @@ export function initTmcrf() {
 
     try {
       fileLabel.textContent = `${file.name} — extracting…`;
+      _sharedPdfBuf  = await file.arrayBuffer();
+      _sharedPdfName = file.name;
       const result = await extractFromPdf(file);
       _sharedRecords = result.records;
       _sharedFees    = result.fees;
@@ -44,6 +49,8 @@ export function initTmcrf() {
       fileLabel.textContent = file.name;
     } catch (err) {
       console.error('[TMCRF] extraction failed:', err);
+      _sharedPdfBuf  = null;
+      _sharedPdfName = '';
       errorDiv.textContent = err.message;
       errorDiv.classList.remove('hidden');
       fileLabel.textContent = file.name;

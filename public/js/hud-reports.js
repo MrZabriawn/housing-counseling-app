@@ -860,6 +860,9 @@ async function genAll(data) {
     tmWs.getCell(tmRow, 2).value = _profile?.name || '';
 
     zip.file(`101_HUD_TMCRF_${dateStr}.xlsx`, await tmWb.xlsx.writeBuffer());
+    if (tmcrf.pdfBuf) {
+      zip.file(`101_HUD_TMCRF_CoreLogic_${dateStr}.pdf`, tmcrf.pdfBuf);
+    }
   }
 
   const blob    = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
