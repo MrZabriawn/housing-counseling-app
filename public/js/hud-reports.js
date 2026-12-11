@@ -58,9 +58,11 @@ let _cacheKey   = '';
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 export async function initHudReports(user, profile) {
-  const now = new Date();
-  _year = now.getFullYear();
-  _mon  = now.getMonth() + 1;
+  const now  = new Date();
+  // Default to previous month — HUD reports are almost always filed for the month just ended
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  _year = prev.getFullYear();
+  _mon  = prev.getMonth() + 1;
   document.getElementById('hudMonthPicker').value =
     `${_year}-${String(_mon).padStart(2, '0')}`;
   document.getElementById('hudMonthPicker').addEventListener('change', (e) => {

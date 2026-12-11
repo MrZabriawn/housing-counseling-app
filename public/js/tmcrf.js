@@ -35,9 +35,12 @@ export function initTmcrf() {
       preview.classList.remove('hidden');
       fileLabel.textContent = file.name;
     } catch (err) {
+      console.error('[TMCRF] extraction failed:', err);
       errorDiv.textContent = err.message;
       errorDiv.classList.remove('hidden');
       fileLabel.textContent = file.name;
+    } finally {
+      fileInput.value = ''; // allow re-selecting the same file
     }
   });
 
@@ -50,11 +53,18 @@ export function initTmcrf() {
 
 async function extractFromPdf(file) {
   if (!window.pdfjsLib) throw new Error('PDF library not loaded — please refresh the page and try again.');
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  // Use fake (main-thread) worker — avoids CDN worker script load failures
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = '';
 
   const arrayBuffer = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+  const loadingTask = window.pdfjsLib.getDocument({ data: arrayBuffer });
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('PDF took too long to load. Please refresh and try again.')), 30000)
+  );
+  const pdf = await Promise.race([loadingTask.promise, timeoutPromise]);
+
   const lines = await extractLines(pdf);
   const { records, month } = parseRecords(lines);
   return { records, month, fees: parseFees(lines) };
@@ -119,7 +129,7 @@ function parseRecords(lines) {
     // Credco shuffles the notes tokens (timestamp, "301" ind code, user ID,
     // Rx#) into any order, so strip the timestamp and take the standalone
     // 7-digit number wherever it sits.
-    const TS = /\d{4}-\d{2}-\d{2}T[\d:.]+(?:[+-]\d{2}:\d{2}|Z)?/;
+    const TS = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}[\d:.]*(?:[+-]\d{2}:?\d{2}|Z)?/;
     const hasTimestamp = TS.test(line);
     const rxMatch = hasTimestamp ? line.replace(TS, ' ').match(/(?:^|\s)(\d{7})(?=\s|$)/) : null;
     const rx = rxMatch ? rxMatch[1] : '';
