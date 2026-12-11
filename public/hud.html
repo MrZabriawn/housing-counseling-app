@@ -251,8 +251,11 @@
         <div class="report-section">
           <div class="report-section-title">Credit Report Reimbursement (TMCRF)</div>
           <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:0.6rem;">
-            <button id="tmcrfUploadBtn" type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Upload CoreLogic Bill (PDF)</button>
-            <input type="file" id="tmcrfFileInput" accept=".pdf" style="position:absolute;width:0;height:0;opacity:0;overflow:hidden;">
+            <div style="position:relative;display:inline-block;">
+              <button type="button" class="btn btn-secondary btn-sm" style="white-space:nowrap;">Upload CoreLogic Bill (PDF)</button>
+              <input type="file" id="tmcrfFileInput" accept=".pdf"
+                style="position:absolute;top:0;left:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0;">
+            </div>
             <span id="tmcrfFileName" style="font-size:0.875rem;color:var(--text-muted);">No file selected</span>
           </div>
           <p id="tmcrfError" class="error-msg hidden"></p>
@@ -404,7 +407,7 @@
     import { requireAuth, setupNav } from './js/auth.js';
     import { initHudTime }    from './js/hud-time.js';
     import { initHudReports } from './js/hud-reports.js?v=2';
-    import { initTmcrf }      from './js/tmcrf.js';
+    import { initTmcrf }      from './js/tmcrf.js?v=2';
 
     requireAuth(async (user, profile) => {
       setupNav(profile, 'hud');

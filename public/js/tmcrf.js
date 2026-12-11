@@ -17,10 +17,6 @@ export function initTmcrf() {
   let _fees    = [];
   let _month   = '';
 
-  // Use programmatic click — label-for on a file input inside a previously
-  // display:none container drops the change event in Chrome/Safari.
-  document.getElementById('tmcrfUploadBtn').addEventListener('click', () => fileInput.click());
-
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
