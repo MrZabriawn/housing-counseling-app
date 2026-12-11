@@ -2,7 +2,7 @@ import { db, storage, auth } from './firebase-config.js';
 import { getTmcrfData } from './tmcrf.js?v=2';
 import {
   buildPHFAPAR, buildPHFACML, buildPHFACAL, buildPHFATAL, buildPHFAINV, phfaDateStr,
-} from './phfa-builders.js';
+} from './phfa-builders.js?v=2';
 import {
   collection, collectionGroup, addDoc, getDocs, deleteDoc, doc, query, where, orderBy, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
