@@ -1,6 +1,9 @@
 import { db, storage, auth } from './firebase-config.js';
 import { getTmcrfData } from './tmcrf.js?v=2';
 import {
+  buildPHFAPAR, buildPHFACML, buildPHFACAL, buildPHFATAL, buildPHFAINV, phfaDateStr,
+} from './phfa-builders.js';
+import {
   collection, collectionGroup, addDoc, getDocs, deleteDoc, doc, query, where, orderBy, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -499,75 +502,8 @@ async function runExport(fn) {
 
 // ── CAL ───────────────────────────────────────────────────────────────────────
 async function genCAL(data) {
-  const { year, mon, lastDayFmt, fileDateStr, counselors, clientMap, nofaRxSet, sessions } = data;
-
-  // All sessions in this month whose rxNumber is an active NOFA Rx
-  const rows = sessions
-    .filter(s => isNofaSession(s, nofaRxSet))
-    .map(s => {
-      const c = clientMap[s.clientId] || {};
-      return {
-        dateStr:   fmtDate(s.dateObj),
-        dateObj:   s.dateObj,
-        rxNum:     (s.rxNumber || '').trim(),
-        counselor: s.counselor || '',
-        firstName: c.firstName || '',
-        lastName:  c.lastName  || '',
-        delivery:  'In-Person',
-        minutes:   roundTo15((parseFloat(s.hours) || 0) * 60),
-      };
-    })
-    .sort((a, b) => a.dateObj - b.dateObj);
-
-  const wb = newWB();
-  const ws = wb.addWorksheet('CAL');
-
-  ws.getColumn(1).width = 14;
-  ws.getColumn(2).width = 18;
-  ws.getColumn(3).width = 22;
-  ws.getColumn(4).width = 16;
-  ws.getColumn(5).width = 16;
-  ws.getColumn(6).width = 22;
-  ws.getColumn(7).width = 18;
-  ws.getColumn(8).width = 10;
-
-  // Header block
-  hdr(ws, 1, 'Agency Name:',        AGENCY_NAME);
-  hdr(ws, 2, 'Agency Number:',      AGENCY_NUMBER);
-  hdr(ws, 3, 'Period of Activity:', lastDayFmt);
-
-  // Staff list
-  const activeCounselors = counselors.filter(c => c.active !== false);
-  activeCounselors.forEach((c, i) => {
-    hdr(ws, 4 + i * 2,     'Staff Name:',  c.name || '');
-    hdr(ws, 4 + i * 2 + 1, 'Staff Title:', c.staffTitle || '');
-  });
-
-  const dataStartRow = 4 + activeCounselors.length * 2 + 2;
-
-  // Column headers
-  const hdrs = ['Date', 'RX Case #', 'Counselor', 'First Name', 'Last Name', 'Counseling Type', 'Case Status', 'Minutes'];
-  hdrs.forEach((h, i) => {
-    const cell = ws.getCell(dataStartRow, i + 1);
-    cell.value = h;
-    cell.font  = { bold: true };
-    cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8FF' } };
-  });
-
-  // Data rows
-  rows.forEach((row, i) => {
-    const r = dataStartRow + 1 + i;
-    ws.getCell(r, 1).value = row.dateStr;
-    ws.getCell(r, 2).value = row.rxNum;
-    ws.getCell(r, 3).value = row.counselor;
-    ws.getCell(r, 4).value = row.firstName;
-    ws.getCell(r, 5).value = row.lastName;
-    ws.getCell(r, 6).value = row.delivery;
-    ws.getCell(r, 7).value = 'Under Progress';
-    ws.getCell(r, 8).value = row.minutes;
-  });
-
-  downloadBuffer(await wb.xlsx.writeBuffer(), `101_HUD_${fileDateStr}CAL.xlsx`);
+  const dateStr = phfaDateStr(data.ld);
+  downloadBuffer(await buildPHFACAL(data), `101_HUD_${dateStr}CAL.xlsx`);
 }
 
 // ── PAR ───────────────────────────────────────────────────────────────────────
@@ -580,22 +516,22 @@ function requireCounselorFields(c) {
 
 async function genPAR(counselor, data) {
   requireCounselorFields(counselor);
-  const buf = await buildPAR(counselor, data);
-  const lastName = (counselor.name || '').split(/\s+/).pop();
-  downloadBuffer(buf, `101_${lastName}_HUD_${data.fileDateStr}PAR.xlsx`);
+  const buf     = await buildPHFAPAR(counselor, data);
+  const dateStr = phfaDateStr(data.ld);
+  downloadBuffer(buf, `101_${counselor.staffNumber}_HUD_${dateStr}PAR.xlsx`);
 }
 
 async function genAllPARs(data) {
   const active = data.counselors.filter(c => c.active !== false && c.staffNumber && c.staffTitle);
   if (!active.length) throw new Error('No counselors with complete Staff # and Title.');
-  const zip  = new window.JSZip();
+  const dateStr = phfaDateStr(data.ld);
+  const zip     = new window.JSZip();
   for (const c of active) {
-    const buf      = await buildPAR(c, data);
-    const lastName = (c.name || '').split(/\s+/).pop();
-    zip.file(`101_${lastName}_HUD_${data.fileDateStr}PAR.xlsx`, buf);
+    const buf = await buildPHFAPAR(c, data);
+    zip.file(`101_${c.staffNumber}_HUD_${dateStr}PAR.xlsx`, buf);
   }
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  downloadBlob(blob, `PARs_${data.fileDateStr}.zip`);
+  downloadBlob(blob, `PARs_${dateStr}.zip`);
 }
 
 async function buildPAR(counselor, data) {
@@ -761,22 +697,22 @@ async function buildPAR(counselor, data) {
 // ── CML ───────────────────────────────────────────────────────────────────────
 async function genCML(counselor, data) {
   requireCounselorFields(counselor);
-  const buf      = await buildCML(counselor, data);
-  const lastName = (counselor.name || '').split(/\s+/).pop();
-  downloadBuffer(buf, `101_${lastName}_HUD_${data.fileDateStr}CML.xlsx`);
+  const buf     = await buildPHFACML(counselor, data);
+  const dateStr = phfaDateStr(data.ld);
+  downloadBuffer(buf, `101_${counselor.staffNumber}_HUD_${dateStr}CML.xlsx`);
 }
 
 async function genAllCMLs(data) {
   const active = data.counselors.filter(c => c.active !== false && c.staffNumber && c.staffTitle);
   if (!active.length) throw new Error('No counselors with complete Staff # and Title.');
-  const zip = new window.JSZip();
+  const dateStr = phfaDateStr(data.ld);
+  const zip     = new window.JSZip();
   for (const c of active) {
-    const buf      = await buildCML(c, data);
-    const lastName = (c.name || '').split(/\s+/).pop();
-    zip.file(`101_${lastName}_HUD_${data.fileDateStr}CML.xlsx`, buf);
+    const buf = await buildPHFACML(c, data);
+    zip.file(`101_${c.staffNumber}_HUD_${dateStr}CML.xlsx`, buf);
   }
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  downloadBlob(blob, `CMLs_${data.fileDateStr}.zip`);
+  downloadBlob(blob, `CMLs_${dateStr}.zip`);
 }
 
 async function buildCML(counselor, data) {
@@ -829,203 +765,32 @@ async function buildCML(counselor, data) {
 
 // ── TAL ───────────────────────────────────────────────────────────────────────
 async function genTAL(data) {
-  const { lastDayFmt, fileDateStr, hudEvents, counselors } = data;
-
-  const counselorMap = {};
-  counselors.forEach(c => { counselorMap[c.id] = c; });
-
-  const rows = [...hudEvents].sort((a, b) => {
-      const dc = (a.date || '').localeCompare(b.date || '');
-      return dc !== 0 ? dc : (a.counselorName || '').localeCompare(b.counselorName || '');
-    });
-
-  const wb = newWB();
-  const ws = wb.addWorksheet('TAL');
-  [16, 10, 12, 22, 36, 12, 18, 12].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
-
-  hdr(ws, 1, 'Agency Name:',        AGENCY_NAME);
-  hdr(ws, 2, 'Agency Number:',      AGENCY_NUMBER);
-  hdr(ws, 3, 'Period of Activity:', lastDayFmt);
-
-  const dataStart = 6;
-  const hdrs = ['Date', 'Time', 'Staff #', 'Staff Name', 'Description', 'Activity Type', 'Type of Cost', 'Duration (hrs)'];
-  hdrs.forEach((h, i) => {
-    const cell = ws.getCell(dataStart, i + 1);
-    cell.value = h; cell.font = { bold: true };
-    cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8FF' } };
-  });
-
-  rows.forEach((e, i) => {
-    const c = counselorMap[e.counselorId] || {};
-    const r = dataStart + 1 + i;
-    ws.getCell(r, 1).value = e.date      || '';
-    ws.getCell(r, 2).value = e.startTime || '';
-    ws.getCell(r, 3).value = c.staffNumber || '';
-    ws.getCell(r, 4).value = e.counselorName || c.name || '';
-    ws.getCell(r, 5).value = e.description || '';
-    ws.getCell(r, 6).value = e.costType === 'M' ? 'Marketing' : 'Training';
-    ws.getCell(r, 7).value = e.costType || '';
-    ws.getCell(r, 8).value = +((e.durationMinutes || 0) / 60).toFixed(4);
-  });
-
-  downloadBuffer(await wb.xlsx.writeBuffer(), `101_HUD_${fileDateStr}TAL.xlsx`);
+  const dateStr = phfaDateStr(data.ld);
+  downloadBuffer(await buildPHFATAL(data), `101_HUD_${dateStr}TAL.xlsx`);
 }
 
 // ── INV ───────────────────────────────────────────────────────────────────────
 async function genINV(data) {
-  const { lastDayFmt, fileDateStr, counselors, sessions, nofaRxSet, hudEvents } = data;
-
-  const activeCounselors = counselors.filter(c => c.active !== false);
-  const wb = newWB();
-  const ws = wb.addWorksheet('INV');
-  [8, 24, 14, 14, 16, 18, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
-
-  hdr(ws, 1, 'Agency Name:',        AGENCY_NAME);
-  hdr(ws, 2, 'Agency Number:',      AGENCY_NUMBER);
-  hdr(ws, 3, 'Period of Activity:', lastDayFmt);
-  hdr(ws, 4, 'Authorized Name:',    AUTH_NAME);
-
-  const s1Start = 7;
-  const hdrs = ['Emp #', 'Employee Name', 'Base Salary ($/hr)', 'Fringe ($/hr)', 'Total HUD Hrs', 'Salary Cost', 'Total Cost'];
-  hdrs.forEach((h, i) => {
-    const cell = ws.getCell(s1Start, i + 1);
-    cell.value = h; cell.font = { bold: true };
-    cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8FF' } };
-  });
-
-  let rowIdx = s1Start + 1;
-  let totalSalaryCost = 0, totalCost = 0;
-
-  activeCounselors.forEach(c => {
-    const s1Hrs = sessions
-      .filter(s => s.counselor === c.name && isNofaSession(s, nofaRxSet))
-      .reduce((sum, s) => sum + (parseFloat(s.hours) || 0), 0);
-    const s23Hrs = hudEvents
-      .filter(e => e.counselorId === c.id)
-      .reduce((sum, e) => sum + (e.durationMinutes || 0) / 60, 0);
-    const totalHrs = s1Hrs + s23Hrs;
-    if (!totalHrs) return;
-    const base        = parseFloat(c.baseSalary) || 0;
-    const fringe      = parseFloat(c.fringe)     || 0;
-    const salaryCost  = +(base * totalHrs).toFixed(2);
-    const fullCost    = +((base + fringe) * totalHrs).toFixed(2);
-    totalSalaryCost  += salaryCost;
-    totalCost        += fullCost;
-
-    ws.getCell(rowIdx, 1).value = c.staffNumber || '';
-    ws.getCell(rowIdx, 2).value = c.name || '';
-    ws.getCell(rowIdx, 3).value = base;
-    ws.getCell(rowIdx, 4).value = fringe;
-    ws.getCell(rowIdx, 5).value = totalHrs;
-    ws.getCell(rowIdx, 6).value = salaryCost;
-    ws.getCell(rowIdx, 7).value = fullCost;
-    rowIdx++;
-  });
-
-  // Totals row
-  ws.getCell(rowIdx, 2).value = 'TOTAL';
-  ws.getCell(rowIdx, 2).font  = { bold: true };
-  ws.getCell(rowIdx, 6).value = +totalSalaryCost.toFixed(2);
-  ws.getCell(rowIdx, 7).value = +totalCost.toFixed(2);
-  ws.getCell(rowIdx, 6).font  = { bold: true };
-  ws.getCell(rowIdx, 7).font  = { bold: true };
-
-  rowIdx += 3;
-  ws.getCell(rowIdx, 1).value = 'SECTION 2: Training Costs — enter manually';
-  ws.getCell(rowIdx, 1).font  = { color: { argb: 'FF888888' }, italic: true };
-  rowIdx += 2;
-  ws.getCell(rowIdx, 1).value = 'SECTION 3: Indirect Costs — enter manually';
-  ws.getCell(rowIdx, 1).font  = { color: { argb: 'FF888888' }, italic: true };
-  rowIdx += 2;
-  ws.getCell(rowIdx, 1).value = 'SECTION 4: For PHFA Use Only';
-  ws.getCell(rowIdx, 1).font  = { color: { argb: 'FF888888' }, italic: true };
-
-  downloadBuffer(await wb.xlsx.writeBuffer(), `101_HUD_INV_${fileDateStr}.xlsx`);
+  const dateStr = phfaDateStr(data.ld);
+  downloadBuffer(await buildPHFAINV(data), `101_HUD_INV_${dateStr}.xlsx`);
 }
 
 // ── Generate All (ZIP) ────────────────────────────────────────────────────────
 async function genAll(data) {
-  const { counselors, fileDateStr } = data;
-  const active = counselors.filter(c => c.active !== false && c.staffNumber && c.staffTitle);
-  const zip = new window.JSZip();
+  const { counselors } = data;
+  const active  = counselors.filter(c => c.active !== false && c.staffNumber && c.staffTitle);
+  const dateStr = phfaDateStr(data.ld);
+  const zip     = new window.JSZip();
 
-  // CAL
-  const calBuf = await (async () => {
-    const { lastDayFmt, clientMap, nofaRxSet, sessions } = data;
-    const rows = sessions
-      .filter(s => nofaRxSet.has((s.rxNumber||'').trim()))
-      .map(s => {
-        const c = clientMap[s.clientId] || {};
-        return { dateStr: fmtDate(s.dateObj), dateObj: s.dateObj,
-                 rxNum: (s.rxNumber||'').trim(), counselor: s.counselor||'',
-                 firstName: c.firstName||'', lastName: c.lastName||'',
-                 minutes: roundTo15((parseFloat(s.hours)||0)*60) };
-      }).sort((a,b) => a.dateObj-b.dateObj);
-    const wb = newWB(); const ws = wb.addWorksheet('CAL');
-    hdr(ws,1,'Agency Name:',AGENCY_NAME); hdr(ws,2,'Agency Number:',AGENCY_NUMBER); hdr(ws,3,'Period of Activity:',lastDayFmt);
-    const dsr = 6;
-    ['Date','RX Case #','Counselor','First Name','Last Name','Counseling Type','Case Status','Minutes']
-      .forEach((h,i) => { ws.getCell(dsr,i+1).value=h; ws.getCell(dsr,i+1).font={bold:true}; });
-    rows.forEach((row,i) => {
-      const r = dsr+1+i;
-      ws.getCell(r,1).value=row.dateStr; ws.getCell(r,2).value=row.rxNum;
-      ws.getCell(r,3).value=row.counselor; ws.getCell(r,4).value=row.firstName; ws.getCell(r,5).value=row.lastName;
-      ws.getCell(r,6).value='In-Person'; ws.getCell(r,7).value='Under Progress'; ws.getCell(r,8).value=row.minutes;
-    });
-    return wb.xlsx.writeBuffer();
-  })();
-  zip.file(`101_HUD_${fileDateStr}CAL.xlsx`, calBuf);
+  zip.file(`101_HUD_${dateStr}CAL.xlsx`, await buildPHFACAL(data));
 
-  // PARs & CMLs
   for (const c of active) {
-    const lastName = (c.name || '').split(/\s+/).pop();
-    zip.file(`101_${lastName}_HUD_${fileDateStr}PAR.xlsx`, await buildPAR(c, data));
-    zip.file(`101_${lastName}_HUD_${fileDateStr}CML.xlsx`, await buildCML(c, data));
+    zip.file(`101_${c.staffNumber}_HUD_${dateStr}PAR.xlsx`, await buildPHFAPAR(c, data));
+    zip.file(`101_${c.staffNumber}_HUD_${dateStr}CML.xlsx`, await buildPHFACML(c, data));
   }
 
-  // TAL — generate buffer inline
-  const talWb = newWB(); const talWs = talWb.addWorksheet('TAL');
-  hdr(talWs, 1, 'Agency Name:', AGENCY_NAME);
-  hdr(talWs, 2, 'Agency Number:', AGENCY_NUMBER);
-  hdr(talWs, 3, 'Period of Activity:', data.lastDayFmt);
-  ['Date','Time','Staff #','Staff Name','Description','Activity Type','Type of Cost','Duration (hrs)']
-    .forEach((h, i) => { talWs.getCell(6, i+1).value = h; talWs.getCell(6, i+1).font = { bold: true }; });
-  const cMap = {}; data.counselors.forEach(c => { cMap[c.id] = c; });
-  [...data.hudEvents].sort((a,b) => (a.date||'').localeCompare(b.date||'')).forEach((e, i) => {
-    const c = cMap[e.counselorId] || {}; const r = 7 + i;
-    talWs.getCell(r,1).value = e.date||''; talWs.getCell(r,2).value = e.startTime||'';
-    talWs.getCell(r,3).value = c.staffNumber||''; talWs.getCell(r,4).value = e.counselorName||'';
-    talWs.getCell(r,5).value = e.description||'';
-    talWs.getCell(r,6).value = e.costType==='M'?'Marketing':'Training';
-    talWs.getCell(r,7).value = e.costType||'';
-    talWs.getCell(r,8).value = +((e.durationMinutes||0)/60).toFixed(4);
-  });
-  zip.file(`101_HUD_${fileDateStr}TAL.xlsx`, await talWb.xlsx.writeBuffer());
-
-  // INV — reuse genINV logic
-  const invWb = newWB(); const invWs = invWb.addWorksheet('INV');
-  hdr(invWs,1,'Agency Name:',AGENCY_NAME); hdr(invWs,2,'Agency Number:',AGENCY_NUMBER);
-  hdr(invWs,3,'Period of Activity:',data.lastDayFmt); hdr(invWs,4,'Authorized Name:',AUTH_NAME);
-  ['Emp #','Employee Name','Base ($/hr)','Fringe ($/hr)','HUD Hrs','Salary Cost','Total Cost']
-    .forEach((h,i)=>{ invWs.getCell(7,i+1).value=h; invWs.getCell(7,i+1).font={bold:true}; });
-  let ri=8, tSal=0, tTot=0;
-  active.forEach(c => {
-    const s1h = data.sessions.filter(s=>s.counselor===c.name&&data.nofaRxSet.has((s.rxNumber||'').trim()))
-                  .reduce((sum,s)=>sum+(parseFloat(s.hours)||0),0);
-    const s23h = data.hudEvents.filter(e=>e.counselorId===c.id)
-                  .reduce((sum,e)=>sum+(e.durationMinutes||0)/60,0);
-    const hrs = s1h + s23h;
-    if (!hrs) return;
-    const b=parseFloat(c.baseSalary)||0, f=parseFloat(c.fringe)||0;
-    const sc=+(b*hrs).toFixed(2), tc=+((b+f)*hrs).toFixed(2);
-    invWs.getCell(ri,1).value=c.staffNumber||''; invWs.getCell(ri,2).value=c.name||'';
-    invWs.getCell(ri,3).value=b; invWs.getCell(ri,4).value=f;
-    invWs.getCell(ri,5).value=hrs; invWs.getCell(ri,6).value=sc; invWs.getCell(ri,7).value=tc;
-    tSal+=sc; tTot+=tc; ri++;
-  });
-  invWs.getCell(ri,2).value='TOTAL'; invWs.getCell(ri,2).font={bold:true};
-  invWs.getCell(ri,6).value=+tSal.toFixed(2); invWs.getCell(ri,7).value=+tTot.toFixed(2);
-  zip.file(`101_HUD_INV_${fileDateStr}.xlsx`, await invWb.xlsx.writeBuffer());
+  zip.file(`101_HUD_${dateStr}TAL.xlsx`,     await buildPHFATAL(data));
+  zip.file(`101_HUD_INV_${dateStr}.xlsx`,    await buildPHFAINV(data));
 
   // TMCRF — include if the user has uploaded a CoreLogic bill this session
   const tmcrf = getTmcrfData();
@@ -1055,11 +820,11 @@ async function genAll(data) {
     const total = [...tmcrf.records, ...tmcrf.fees].reduce((s, r) => s + parseFloat(r.amount), 0);
     tmWs.getCell(tmRow, 5).value = 'Total'; tmWs.getCell(tmRow, 5).font = { bold: true };
     tmWs.getCell(tmRow, 6).value = +total.toFixed(2); tmWs.getCell(tmRow, 6).font = { bold: true };
-    zip.file(`101_HUD_TMCRF_${fileDateStr}.xlsx`, await tmWb.xlsx.writeBuffer());
+    zip.file(`101_HUD_TMCRF_${dateStr}.xlsx`, await tmWb.xlsx.writeBuffer());
   }
 
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  const zipName = `HOI_HUD_Submission_${fileDateStr}.zip`;
+  const blob    = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  const zipName = `HOI_HUD_Submission_${dateStr}.zip`;
   downloadBlob(blob, zipName);
 
   // Auto-save to Storage + Firestore history (best-effort — download already triggered)
@@ -1069,7 +834,7 @@ async function genAll(data) {
     const { ref, uploadBytes, getDownloadURL } = await import(
       'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js'
     );
-    const storageRef = ref(storage, `hud-submissions/${fileDateStr}/${zipName}`);
+    const storageRef = ref(storage, `hud-submissions/${dateStr}/${zipName}`);
     await uploadBytes(storageRef, blob, { contentType: 'application/zip' });
     const downloadUrl = await getDownloadURL(storageRef);
     const MONTHS = ['January','February','March','April','May','June',
@@ -1077,7 +842,7 @@ async function genAll(data) {
     await addDoc(collection(db, 'hudSubmissions'), {
       fileName:    zipName,
       month:       `${MONTHS[data.mon - 1]} ${data.year}`,
-      fileDateStr,
+      fileDateStr: dateStr,
       downloadUrl,
       createdAt:   serverTimestamp(),
       createdBy:   auth.currentUser?.displayName || auth.currentUser?.email || 'Unknown',
