@@ -6,6 +6,14 @@ const MONTH_NAMES = [
   'July','August','September','October','November','December'
 ];
 
+let _sharedRecords = [];
+let _sharedFees    = [];
+let _sharedMonth   = '';
+
+export function getTmcrfData() {
+  return { records: _sharedRecords, fees: _sharedFees, month: _sharedMonth };
+}
+
 export function initTmcrf() {
   const fileInput  = document.getElementById('tmcrfFileInput');
   const fileLabel  = document.getElementById('tmcrfFileName');
@@ -15,9 +23,6 @@ export function initTmcrf() {
 
   console.log('[TMCRF] init — fileInput found:', !!fileInput, '| genBtn found:', !!genBtn);
 
-  let _records = [];
-  let _fees    = [];
-  let _month   = '';
 
   fileInput.addEventListener('change', async () => {
     console.log('[TMCRF] change event fired, files:', fileInput.files.length);
@@ -31,10 +36,10 @@ export function initTmcrf() {
     try {
       fileLabel.textContent = `${file.name} — extracting…`;
       const result = await extractFromPdf(file);
-      _records = result.records;
-      _fees    = result.fees;
-      _month   = result.month;
-      renderPreview(_records, _fees, _month);
+      _sharedRecords = result.records;
+      _sharedFees    = result.fees;
+      _sharedMonth   = result.month;
+      renderPreview(_sharedRecords, _sharedFees, _sharedMonth);
       preview.classList.remove('hidden');
       fileLabel.textContent = file.name;
     } catch (err) {
@@ -48,7 +53,7 @@ export function initTmcrf() {
   });
 
   genBtn.addEventListener('click', () => {
-    if (_records.length) printInvoice(_records, _fees, _month);
+    if (_sharedRecords.length) printInvoice(_sharedRecords, _sharedFees, _sharedMonth);
   });
 }
 

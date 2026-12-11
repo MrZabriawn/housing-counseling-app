@@ -1,4 +1,5 @@
 import { db, storage, auth } from './firebase-config.js';
+import { getTmcrfData } from './tmcrf.js?v=2';
 import {
   collection, collectionGroup, addDoc, getDocs, deleteDoc, doc, query, where, orderBy, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -1025,6 +1026,37 @@ async function genAll(data) {
   invWs.getCell(ri,2).value='TOTAL'; invWs.getCell(ri,2).font={bold:true};
   invWs.getCell(ri,6).value=+tSal.toFixed(2); invWs.getCell(ri,7).value=+tTot.toFixed(2);
   zip.file(`101_HUD_INV_${fileDateStr}.xlsx`, await invWb.xlsx.writeBuffer());
+
+  // TMCRF — include if the user has uploaded a CoreLogic bill this session
+  const tmcrf = getTmcrfData();
+  if (tmcrf.records.length) {
+    const tmWb = newWB(); const tmWs = tmWb.addWorksheet('TMCRF');
+    hdr(tmWs, 1, 'Agency Name:', AGENCY_NAME);
+    hdr(tmWs, 2, 'Agency Number:', AGENCY_NUMBER);
+    hdr(tmWs, 3, 'Month:', tmcrf.month);
+    ['Rx #', 'Date', 'First Name', 'Last Name', 'Type', 'Amount']
+      .forEach((h, i) => { tmWs.getCell(5, i + 1).value = h; tmWs.getCell(5, i + 1).font = { bold: true }; });
+    let tmRow = 6;
+    tmcrf.records.forEach(r => {
+      tmWs.getCell(tmRow, 1).value = r.rxNum;
+      tmWs.getCell(tmRow, 2).value = r.date;
+      tmWs.getCell(tmRow, 3).value = r.firstName;
+      tmWs.getCell(tmRow, 4).value = r.lastName;
+      tmWs.getCell(tmRow, 5).value = r.type;
+      tmWs.getCell(tmRow, 6).value = parseFloat(r.amount);
+      tmRow++;
+    });
+    tmcrf.fees.forEach(f => {
+      tmWs.getCell(tmRow, 2).value = f.date;
+      tmWs.getCell(tmRow, 3).value = f.desc;
+      tmWs.getCell(tmRow, 6).value = parseFloat(f.amount);
+      tmRow++;
+    });
+    const total = [...tmcrf.records, ...tmcrf.fees].reduce((s, r) => s + parseFloat(r.amount), 0);
+    tmWs.getCell(tmRow, 5).value = 'Total'; tmWs.getCell(tmRow, 5).font = { bold: true };
+    tmWs.getCell(tmRow, 6).value = +total.toFixed(2); tmWs.getCell(tmRow, 6).font = { bold: true };
+    zip.file(`101_HUD_TMCRF_${fileDateStr}.xlsx`, await tmWb.xlsx.writeBuffer());
+  }
 
   const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
   const zipName = `HOI_HUD_Submission_${fileDateStr}.zip`;
