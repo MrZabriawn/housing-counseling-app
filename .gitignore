@@ -70,6 +70,7 @@ scripts/serviceAccount.json
 scripts/*adminsdk*.json
 scripts/.env
 scripts/deploy.js
+scripts/.last-deploy-sha
 public/js/app-config.js
 
 # Review generator — script, input, and output

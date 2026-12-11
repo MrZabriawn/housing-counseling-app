@@ -89,6 +89,13 @@ function normalizeCounselorName(name) {
   return parts.length > 1 ? `${first} ${parts.slice(1).join(' ')}` : first;
 }
 
+// Returns lowercase last name with middle initials stripped, for PHFA reconciliation matching.
+// "Donald L. Kirkland" → "kirkland",  "Mary van den Berg" → "van den berg"
+function clientLastNameKey(clientName) {
+  const parts = String(clientName || '').trim().split(/\s+/);
+  return parts.slice(1).filter(p => !/^[A-Za-z]\.?$/.test(p)).join(' ').toLowerCase();
+}
+
 // ── Entry point ───────────────────────────────────────────────────────────────
 export async function initHudReports(user, profile) {
   _profile = profile || null;
@@ -338,7 +345,7 @@ async function notifyAllCounselors() {
       });
       const appKeys = appForThis.map(s => {
         const isoDate = dateObjToIso(s.dateObj);
-        const last    = (data.clientMap[s.clientId]?.lastName || '').trim().toLowerCase();
+        const last    = clientLastNameKey(data.clientMap[s.clientId]?.clientName);
         return `${isoDate}|${last}`;
       });
 

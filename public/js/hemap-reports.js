@@ -306,8 +306,40 @@ async function saveHemapEntry() {
   try {
     if (_editingId) {
       await updateDoc(doc(db, 'hemapSubmissions', _editingId), data);
+      const existing = _submissions.find(s => s.id === _editingId);
+      if (existing?.hemapSessionId && existing?.clientId) {
+        await updateDoc(doc(db, 'clients', existing.clientId, 'sessions', existing.hemapSessionId), {
+          date:          new Date(dateSent + 'T12:00:00'),
+          counselor,
+          hours,
+          durationHours: hours,
+          notes:         comments || '',
+          updatedAt:     serverTimestamp(),
+        });
+      }
     } else {
-      await addDoc(collection(db, 'hemapSubmissions'), { ...data, createdAt: serverTimestamp() });
+      const newRef = await addDoc(collection(db, 'hemapSubmissions'), { ...data, createdAt: serverTimestamp() });
+      if (clientId) {
+        const sessionRef = await addDoc(collection(db, 'clients', clientId, 'sessions'), {
+          date:          new Date(dateSent + 'T12:00:00'),
+          counselor,
+          hours,
+          durationHours: hours,
+          clientName,
+          rxNumber:      '',
+          rxGuarantor:   'HEMAP',
+          billingType:   'HEMAP',
+          counselingType:'HEMAP',
+          hudType:       'case_management',
+          notes:         comments || '',
+          dollarsFor:    '',
+          outcome:       '',
+          createdAt:     serverTimestamp(),
+          updatedAt:     serverTimestamp(),
+        });
+        await updateDoc(newRef, { hemapSessionId: sessionRef.id });
+        await refreshHemapClientDenormalized(clientId);
+      }
       if (GOOGLE_CHAT_CLOSURE_WEBHOOK) {
         const dateFmt = new Date(dateSent + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
         const lines = [
@@ -338,13 +370,34 @@ async function saveHemapEntry() {
 
 async function deleteHemapEntry() {
   if (!_editingId || !confirm('Delete this HEMAP entry? This cannot be undone.')) return;
+  const entry = _submissions.find(s => s.id === _editingId);
   try {
+    if (entry?.hemapSessionId && entry?.clientId) {
+      await deleteDoc(doc(db, 'clients', entry.clientId, 'sessions', entry.hemapSessionId));
+      await refreshHemapClientDenormalized(entry.clientId);
+    }
     await deleteDoc(doc(db, 'hemapSubmissions', _editingId));
     closeHemapModal();
     await loadHemapSubmissions();
   } catch (err) {
     alert('Delete failed: ' + err.message);
   }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+async function refreshHemapClientDenormalized(clientId) {
+  try {
+    const snap     = await getDocs(query(collection(db, 'clients', clientId, 'sessions'), orderBy('date', 'asc')));
+    const sessions = snap.docs.map(d => d.data()).filter(s => !s.deleted);
+    const dated    = sessions.filter(s => s.date);
+    await updateDoc(doc(db, 'clients', clientId), {
+      sessionCount:     sessions.length,
+      firstSessionDate: dated.length ? dated[0].date : null,
+      lastSessionDate:  dated.length ? dated[dated.length - 1].date : null,
+      updatedAt:        serverTimestamp(),
+    });
+  } catch (_) {}
 }
 
 // ── Generate Invoice ──────────────────────────────────────────────────────────
