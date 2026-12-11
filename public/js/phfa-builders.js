@@ -157,6 +157,17 @@ export async function buildPHFAPAR(counselor, data) {
   const talTByDay = {};  // row 64
   const talMByDay = {};  // row 80
 
+  // admin_direct S1 rows (parRow label → template row number)
+  const S1_ROW_MAP = {
+    'Processing-Intake':  21,
+    'Processing-Billing': 34,
+    'Supervision':        40,
+    'Management':         42,
+    'Counseling':         46,
+    'Group Education':    52,
+  };
+  const s1DirectByRow = {};  // templateRow → { day → hours }
+
   const S4_MAP = {
     counseling_session: 98,
     group_education:    99,
@@ -189,6 +200,12 @@ export async function buildPHFAPAR(counselor, data) {
       if (!d) return;
       if (e.type === 'admin_cml') {
         cmlByDay[d] = (cmlByDay[d] || 0) + roundTo25((e.durationMinutes || 0) / 60);
+      } else if (e.type === 'admin_direct') {
+        const templateRow = S1_ROW_MAP[e.parRow];
+        if (templateRow) {
+          if (!s1DirectByRow[templateRow]) s1DirectByRow[templateRow] = {};
+          s1DirectByRow[templateRow][d] = (s1DirectByRow[templateRow][d] || 0) + roundTo25((e.durationMinutes || 0) / 60);
+        }
       } else if (e.type === 'training_marketing') {
         const h = roundTo25((e.durationMinutes || 0) / 60);
         if (e.costType === 'T')      talTByDay[d] = (talTByDay[d] || 0) + h;
@@ -215,6 +232,12 @@ export async function buildPHFAPAR(counselor, data) {
     if (cmlByDay[d])  ws.getCell(21, col).value = cmlByDay[d];
     if (talTByDay[d]) ws.getCell(64, col).value = talTByDay[d];
     if (talMByDay[d]) ws.getCell(80, col).value = talMByDay[d];
+    Object.entries(s1DirectByRow).forEach(([row, days]) => {
+      if (days[d]) {
+        const cell = ws.getCell(Number(row), col);
+        cell.value = (cell.value || 0) + days[d];
+      }
+    });
     Object.entries(s4ByRow).forEach(([row, days]) => {
       if (days[d]) ws.getCell(Number(row), col).value = days[d];
     });

@@ -470,10 +470,10 @@ async function loadAllData(year, mon) {
     sessions.push({ sessionId: d.id, clientId, dateObj, ...s });
   });
 
-  // hudEvents — training/marketing only (S2/S3 on PAR; counseling comes from sessions)
+  // hudEvents — S1 direct (admin_direct), CML admin (admin_cml), training/marketing
   const hudEvents = hudEventsSnap.docs
     .map(d => ({ id: d.id, ...d.data() }))
-    .filter(e => e.type === 'training_marketing' || e.type === 'admin_cml');
+    .filter(e => e.type === 'training_marketing' || e.type === 'admin_cml' || e.type === 'admin_direct');
   const scheduledHoursMap = {};
   schedSnap.docs.forEach(d => { scheduledHoursMap[d.id] = d.data(); });
 
@@ -552,6 +552,18 @@ async function buildPAR(counselor, data) {
       const _isGroupEd = s.hudType === 'Group Education' || WORKSHOP_TYPES_HUD.has(s.counselingType);
       const row = s.hudType === 'case_management' ? 'Processing-Intake' : _isGroupEd ? 'Group Education' : 'Counseling';
       s1DayTotals[row][day] = (s1DayTotals[row][day] || 0) + (parseFloat(s.hours) || 0);
+    });
+
+  // admin_direct S1 entries (from batch PAR modal)
+  hudEvents
+    .filter(e => e.type === 'admin_direct' &&
+      (e.counselorId === counselor.id || (!e.counselorId && e.counselorName === counselor.name)))
+    .forEach(e => {
+      const row = e.parRow;
+      const day = parseInt((e.date || '').split('-')[2], 10);
+      if (!day || !S1_ROWS[row]) return;
+      if (!s1DayTotals[row]) s1DayTotals[row] = {};
+      s1DayTotals[row][day] = (s1DayTotals[row][day] || 0) + (e.durationMinutes || 0) / 60;
     });
 
   // Section 2: Training — from hudEvents (training_marketing, costType T)
