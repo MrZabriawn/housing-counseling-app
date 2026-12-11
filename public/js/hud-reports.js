@@ -59,9 +59,11 @@ let _year       = 0;
 let _mon        = 0;
 let _dataCache  = null;
 let _cacheKey   = '';
+let _profile    = null;
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 export async function initHudReports(user, profile) {
+  _profile = profile || null;
   const now  = new Date();
   // Default to previous month — HUD reports are almost always filed for the month just ended
   const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -808,11 +810,23 @@ async function genAll(data) {
   const tmcrf = getTmcrfData();
   if (tmcrf.records.length) {
     const tmWb = newWB(); const tmWs = tmWb.addWorksheet('TMCRF');
+
+    // Column widths
+    tmWs.getColumn(1).width = 14;  // Rx #
+    tmWs.getColumn(2).width = 14;  // Date
+    tmWs.getColumn(3).width = 18;  // First Name
+    tmWs.getColumn(4).width = 18;  // Last Name
+    tmWs.getColumn(5).width = 22;  // Type / desc
+    tmWs.getColumn(6).width = 14;  // Amount
+
     hdr(tmWs, 1, 'Agency Name:', AGENCY_NAME);
     hdr(tmWs, 2, 'Agency Number:', AGENCY_NUMBER);
     hdr(tmWs, 3, 'Month:', tmcrf.month);
+
     ['Rx #', 'Date', 'First Name', 'Last Name', 'Type', 'Amount']
       .forEach((h, i) => { tmWs.getCell(5, i + 1).value = h; tmWs.getCell(5, i + 1).font = { bold: true }; });
+
+    const MONEY = '"$"#,##0.00';
     let tmRow = 6;
     tmcrf.records.forEach(r => {
       tmWs.getCell(tmRow, 1).value = r.rxNum;
@@ -820,18 +834,31 @@ async function genAll(data) {
       tmWs.getCell(tmRow, 3).value = r.firstName;
       tmWs.getCell(tmRow, 4).value = r.lastName;
       tmWs.getCell(tmRow, 5).value = r.type;
-      tmWs.getCell(tmRow, 6).value = parseFloat(r.amount);
+      const amtCell = tmWs.getCell(tmRow, 6);
+      amtCell.value = parseFloat(r.amount);
+      amtCell.numFmt = MONEY;
       tmRow++;
     });
     tmcrf.fees.forEach(f => {
       tmWs.getCell(tmRow, 2).value = f.date;
       tmWs.getCell(tmRow, 3).value = f.desc;
-      tmWs.getCell(tmRow, 6).value = parseFloat(f.amount);
+      const amtCell = tmWs.getCell(tmRow, 6);
+      amtCell.value = parseFloat(f.amount);
+      amtCell.numFmt = MONEY;
       tmRow++;
     });
+
     const total = [...tmcrf.records, ...tmcrf.fees].reduce((s, r) => s + parseFloat(r.amount), 0);
     tmWs.getCell(tmRow, 5).value = 'Total'; tmWs.getCell(tmRow, 5).font = { bold: true };
-    tmWs.getCell(tmRow, 6).value = +total.toFixed(2); tmWs.getCell(tmRow, 6).font = { bold: true };
+    const totalCell = tmWs.getCell(tmRow, 6);
+    totalCell.value = +total.toFixed(2); totalCell.font = { bold: true }; totalCell.numFmt = MONEY;
+
+    // Spacer + Prepared by
+    tmRow += 2;
+    tmWs.getCell(tmRow, 1).value = 'Prepared by:';
+    tmWs.getCell(tmRow, 1).font  = { bold: true };
+    tmWs.getCell(tmRow, 2).value = _profile?.name || '';
+
     zip.file(`101_HUD_TMCRF_${dateStr}.xlsx`, await tmWb.xlsx.writeBuffer());
   }
 
