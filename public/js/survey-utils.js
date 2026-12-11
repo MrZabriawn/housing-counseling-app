@@ -19,7 +19,7 @@ const DEFAULT_BODY    = (firstName, surveyUrl, pixelUrl) =>
   + `<a href="mailto:office@housingopps.org">office@housingopps.org</a></p>`
   + `<img src="${pixelUrl}" width="1" height="1" style="display:block;width:1px;height:1px;opacity:0;" alt="">`;
 
-const DEFAULT_SUBJECT_STALE = 'We'd Still Love Your Feedback — Quick Survey';
+const DEFAULT_SUBJECT_STALE = "We'd Still Love Your Feedback — Quick Survey";
 const DEFAULT_BODY_STALE    = (firstName, surveyUrl, pixelUrl) =>
   `<p>Dear ${firstName},</p>`
   + `<p>We know it's been some time since you worked with Housing Opportunities, Inc., and we appreciate your patience.</p>`
